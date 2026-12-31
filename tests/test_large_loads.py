@@ -29,7 +29,7 @@ from tests.conftest import (
 from tests.home import ZONE
 from tests.kitchen import COFFEE_COLD, KETTLE, at, currents, power
 
-SENSOR = "sensor.home_power_ledger_large_loads_to_name"
+SENSOR = "sensor.home_power_ledger_questions_about_devices"
 USES = [
     use
     for day in (28, 29, 30, 31)
@@ -70,30 +70,30 @@ async def results(hass, **data):
     )
 
 
-async def start(hass, entry):
-    return await hass.config_entries.subentries.async_init(
-        (entry.entry_id, "pattern"), context={"source": "user"}
-    )
+@pytest.fixture
+async def ask(home, kitchen, hass_ws_client):  # noqa: ARG001
+    """Ask what the page asks."""
+    client = await hass_ws_client(home)
+
+    async def send(command, **data):
+        await client.send_json_auto_id({"type": f"{DOMAIN}/{command}", **data})
+        answer = await client.receive_json()
+        await home.async_block_till_done()
+        return answer.get("result") or answer["error"]["code"]
+
+    return send
 
 
-async def give_name(hass, entry, option, name):
-    form = await start(hass, entry)
-    step = hass.config_entries.subentries.async_configure
-    form = await step(form["flow_id"], {"pattern": option})
-    assert form["step_id"] == "name"
-    done = await step(form["flow_id"], {"name": name})
-    await hass.async_block_till_done(wait_background_tasks=True)
-    return form, done
+def device(overview, name):
+    return next(d for d in overview["devices"] if d["name"] == name)
+
+
+OWNED = ["Kettle", "Filter coffee machine", "Raclette"]
 
 
 @pytest.mark.usefixtures("kitchen")
 async def test_finds_the_patterns(home):
-    state = home.states.get(SENSOR)
-    assert state.state == "2"
-    assert state.attributes["patterns"] == [
-        "2.0 kW on L3 for 3 min",
-        "1.6 kW, then 1.0 kW on L3 for 4 min",
-    ]
+    assert home.states.get(SENSOR).state == "0"
     found = (await results(home, all_runs=True))["large_loads"]
     assert found["ready"]
     kettle, coffee = found["patterns"]
@@ -122,7 +122,6 @@ async def test_runs_stay_after_the_recorder_deleted_the_readings(
     await home.config_entries.async_reload(kitchen.entry_id)
     await home.async_block_till_done(wait_background_tasks=True)
     assert len(kitchen.runtime_data.runs.runs) == 8
-    assert home.states.get(SENSOR).state == "2"
 
 
 async def test_other_sensors_find_the_runs_again(home, kitchen, hass_storage):
@@ -136,56 +135,137 @@ async def test_other_sensors_find_the_runs_again(home, kitchen, hass_storage):
     assert {r.phase for r in runs} == {None}
 
 
-async def test_give_a_name(home, kitchen):
-    form = await start(home, kitchen)
-    labels = form["data_schema"].schema["pattern"].config["options"]
-    assert "Kettle" in labels[0]["label"]
-    form, done = await give_name(home, kitchen, "0", "Kettle")
-    texts = form["description_placeholders"]
-    assert texts["runs"] == "4"
-    assert "8:00–9:00" in texts["hours"]
-    assert "31.12. 08:00" in texts["last"]
-    assert done["title"] == "Kettle"
-    assert done["data"]["shapes"][0]["watts"] == [2000]
-    assert home.states.get(SENSOR).state == "1"
-    first = (await results(home))["large_loads"]["patterns"][0]
-    assert first["name"] == "Kettle"
-    assert first["runs"] == 4
+async def test_the_page(home, kitchen, panels):
+    page = panels["power-ledger"]
+    assert page["sidebar_title"] == "Power Ledger"
+    assert "/panel.js?v=" in page["module_url"]
+    await home.config_entries.async_unload(kitchen.entry_id)
+    assert not panels
 
 
-async def test_two_patterns_of_one_device(home, kitchen):
-    await give_name(home, kitchen, "0", "Kitchen")
-    _, done = await give_name(home, kitchen, "0", "Kitchen")
-    assert done["reason"] == "added"
-    (named,) = kitchen.subentries.values()
-    assert len(named.data["shapes"]) == 2
+async def test_the_file_of_the_page(home, kitchen, panels, hass_client):  # noqa: ARG001
+    page = panels["power-ledger"]
+    answer = await (await hass_client()).get(page["module_url"])
+    assert answer.status == 200
+    assert f'customElements.define("{page["element"]}"' in await answer.text()
+
+
+async def test_questions(home, ask):
+    overview = await ask("overview", refresh=True)
+    assert overview["ready"]
+    assert overview["devices"] == []
+    assert "Kettle" in overview["kinds"]
+    overview = await ask("own", names=OWNED)
+    assert home.states.get(SENSOR).state == "2"
+    assert home.states.get(SENSOR).attributes["devices"] == OWNED[:2]
+    raclette = device(overview, "Raclette")
+    assert not raclette["listed"]
+    assert raclette["question"] is None
+
+    question = device(overview, "Kettle")["question"]
+    assert question["count"] == len(question["uses"]) == 4
+    assert question["habit"].startswith("Runs for about 3 minutes in one go")
+    overview = await ask("answer", name="Kettle", start=question["start"], answer="yes")
+    kettle = device(overview, "Kettle")
+    assert kettle["question"] is None
+    assert len(kettle["found"]["uses"]) == 4
+    assert overview["unknown"] < overview["large_loads"]
+    large = (await results(home))["large_loads"]
+    assert large["patterns"][0]["device"] == "Kettle"
+    assert large["patterns"][1]["asked_about"] == "Filter coffee machine"
+    assert {"name": "Kettle", "known": True, "phases": ["L3"]} in large["devices"]
+
+
+@pytest.mark.parametrize(("answer", "later"), (("no", False), ("later", True)))
+async def test_not_yes(home, ask, answer, later):
+    overview = await ask("own", names=["Kettle"])
+    start = device(overview, "Kettle")["question"]["start"]
+    overview = await ask("answer", name="Kettle", start=start, answer=answer)
+    kettle = device(overview, "Kettle")
+    assert kettle["found"] is None
+    assert kettle["question"] is None
+    assert kettle["later"] is later
+    # The question is gone, so a second tap does nothing.
+    assert await ask("answer", name="Kettle", start=start, answer="yes") == "not_found"
     assert home.states.get(SENSOR).state == "0"
-    assert (await start(home, kitchen))["reason"] == "no_patterns"
 
 
-async def test_change_a_name(home, kitchen):
-    await give_name(home, kitchen, "0", "Kettle")
-    (named,) = kitchen.subentries.values()
-    form = await kitchen.start_subentry_reconfigure_flow(home, named.subentry_id)
-    await home.config_entries.subentries.async_configure(
-        form["flow_id"], {"name": "Water boiler"}
+async def test_the_power_of_a_use(ask, monkeypatch):
+    overview = await ask("own", names=["Kettle"])
+    question = device(overview, "Kettle")["question"]
+    start, seconds = question["uses"][-1]
+    curve = await ask("curve", start=start, seconds=seconds)
+    assert max(curve["watts"]) == 2300
+    assert curve["watts"][0] == 300
+    assert await ask("curve", start=at(1, "08:00"), seconds=60) == "not_found"
+    # Some curves stay after the recorder has deleted the readings.
+    await ask("answer", name="Kettle", start=question["start"], answer="yes")
+    monkeypatch.setattr(
+        "custom_components.home_power_ledger.run_history.state_changes_during_period",
+        lambda *_args, **_kwargs: {},
     )
+    assert await ask("curve", start=start, seconds=seconds) == curve
+    first = question["uses"][0]
+    assert await ask("curve", start=first[0], seconds=first[1]) == "not_found"
+
+
+async def test_i_am_using_it_now(home, ask, freezer):
+    await ask("own", names=["Raclette"])
+    begin = at(31, "22:10")
+    uses = [(begin, ((1200.0, 300.0),), "L1")]
+    for time, watts in power(uses, at(31, "22:05")):
+        freezer.move_to(datetime.fromtimestamp(time, ZONE))
+        home.states.async_set(HOUSE_POWER, watts, {"unit_of_measurement": "W"})
+    freezer.move_to(datetime.fromtimestamp(begin + 330, ZONE))
+    await async_wait_recording_done(home)
+    live = await ask("live", since=begin - 60)
+    ((start, seconds),) = live["runs"]
+    assert start == pytest.approx(begin, abs=3)
+    assert seconds == pytest.approx(300, abs=3)
+    assert max(live["curve"]["watts"]) == 1500
+    assert await ask("learn", name="Raclette", start=begin - 900) == "not_found"
+    await ask("learn", name="Raclette", start=start)
+    freezer.move_to(datetime.fromtimestamp(begin + 900, ZONE))
+    overview = await ask("overview", refresh=True)
+    assert len(device(overview, "Raclette")["found"]["uses"]) == 1
+
+
+async def test_devices_stay_after_a_restart(home, kitchen, ask):
+    overview = await ask("own", names=OWNED)
+    question = device(overview, "Kettle")["question"]
+    await ask("answer", name="Kettle", start=question["start"], answer="yes")
+    question = device(overview, "Filter coffee machine")["question"]
+    await ask(
+        "answer",
+        name="Filter coffee machine",
+        start=question["start"],
+        answer="no",
+    )
+    before = await ask("overview")
+    await home.config_entries.async_reload(kitchen.entry_id)
     await home.async_block_till_done(wait_background_tasks=True)
-    (named,) = kitchen.subentries.values()
-    assert named.title == "Water boiler"
+    assert await ask("overview") == before
+    # A device that is not there any more is forgotten.
+    overview = await ask("own", names=["Raclette"])
+    assert [d["name"] for d in overview["devices"]] == ["Raclette"]
 
 
-async def test_nothing_to_look_for(home):
+async def test_not_running(home, kitchen, ask):
+    await home.config_entries.async_unload(kitchen.entry_id)
+    assert await ask("overview") == "not_loaded"
+
+
+async def test_nothing_to_look_for(home, panels):
     await record_home(home)
-    entry = await set_up(home, {"house_energy": OPTIONS["house_energy"]})
+    await set_up(home, {"house_energy": OPTIONS["house_energy"]})
     assert home.states.get(SENSOR) is None
-    assert (await start(home, entry))["reason"] == "no_power_sensor"
+    assert not panels
     assert "large_loads" not in await results(home)
 
 
 async def test_removing_it_removes_the_runs(home, kitchen, hass_storage):
     await home.config_entries.async_remove(kitchen.entry_id)
-    assert f"{DOMAIN}.{kitchen.entry_id}" not in hass_storage
+    assert not [key for key in hass_storage if key.startswith(DOMAIN)]
 
 
 async def test_diagnostics(home, kitchen, hass_client):

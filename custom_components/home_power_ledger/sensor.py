@@ -37,7 +37,7 @@ from .const import (
 )
 from .coordinator import LedgerConfigEntry, LedgerCoordinator, circuits
 from .core.ledger import Ledger
-from .run_history import RunHistory, summary
+from .run_history import RunHistory
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -160,7 +160,7 @@ def _device(entry_id: str) -> DeviceInfo:
 
 
 class PatternsSensor(CoordinatorEntity[RunHistory], SensorEntity):
-    """How many patterns of large loads wait for a name."""
+    """How many questions about the devices are open."""
 
     _attr_has_entity_name = True
     entity_description = SensorEntityDescription(
@@ -168,7 +168,7 @@ class PatternsSensor(CoordinatorEntity[RunHistory], SensorEntity):
         translation_key="patterns_to_name",
         state_class=SensorStateClass.MEASUREMENT,
     )
-    _unrecorded_attributes = frozenset({"patterns"})
+    _unrecorded_attributes = frozenset({"devices"})
 
     def __init__(self, ledger: LedgerCoordinator, runs: RunHistory) -> None:
         super().__init__(runs)
@@ -179,14 +179,14 @@ class PatternsSensor(CoordinatorEntity[RunHistory], SensorEntity):
     @property
     def native_value(self) -> int | None:
         found = self.coordinator.data
-        return None if found is None else len(self.coordinator.to_name())
+        return None if found is None else len(self.coordinator.questions())
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
         history = self.coordinator
         return {
             "large_loads": round(history.per_day(history.runs), 2),
-            "patterns": [summary(p) for p in history.to_name()],
+            "devices": list(history.questions()),
         }
 
 

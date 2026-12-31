@@ -39,5 +39,6 @@ CONF_ALWAYS_ON = "always_on"
 CONF_GROUP = "group"
 CONF_NOTE = "note"
 
-SUBENTRY_PATTERN = "pattern"
-CONF_SHAPES = "shapes"
+PANEL_URL = "power-ledger"
+PANEL_ELEMENT = "home-power-ledger-panel"
+PANEL_FILES = "/home_power_ledger_files"
