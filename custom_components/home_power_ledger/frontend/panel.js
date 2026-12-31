@@ -65,7 +65,12 @@ svg { display: block; fill: currentColor; flex: none; }
 .graph text { fill: var(--muted); font-size: 12px; }
 .graph .grid { stroke: var(--line); stroke-width: 1; }
 .graph .power { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
-.graph .used { fill: var(--accent); opacity: .16; }
+.graph .behind { stroke: var(--muted); stroke-width: 1.5; }
+.graph .own { fill: var(--accent); opacity: .85; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 12px; border-radius: 2px; background: var(--accent); opacity: .85; }
+.legend i.line { height: 2px; background: var(--muted); opacity: 1; }
 .graph .use { cursor: pointer; }
 .graph .use .mark { fill: var(--accent); opacity: .5; }
 .graph .use[aria-pressed="true"] .mark { opacity: 1; }
@@ -473,13 +478,13 @@ class PowerLedgerPanel extends HTMLElement {
         "It did not run in the last two weeks.",
       );
     const now = Date.now() / 1000;
-    const recent = uses.filter(([start]) => start > now - 7 * DAY);
+    const recent = uses.filter(({ start }) => start > now - 7 * DAY);
     let days = [];
     if (recent.length >= 3) {
       for (let i = 0; i < 7; i += 1) days.push(now - i * DAY);
     } else {
       // Rarely used: only the days on which it ran, or there is little to see.
-      const starts = uses.map(([start]) => start).reverse();
+      const starts = uses.map(({ start }) => start).reverse();
       days = starts
         .filter(
           (start, i) => !i || this._date(start) !== this._date(starts[i - 1]),
@@ -487,8 +492,8 @@ class PowerLedgerPanel extends HTMLElement {
         .slice(0, 7);
     }
     const dates = days.map((d) => this._date(d));
-    const shown = uses.filter(([start]) => dates.includes(this._date(start)));
-    const early = shown.some(([start]) => this._hour(start) < 5);
+    const shown = uses.filter(({ start }) => dates.includes(this._date(start)));
+    const early = shown.some(({ start }) => this._hour(start) < 5);
     const from = early ? 0 : 5;
     const hours = [];
     for (let hour = early ? 0 : 6; hour <= 24; hour += 6) hours.push(hour);
@@ -505,11 +510,11 @@ class PowerLedgerPanel extends HTMLElement {
     const marks = [];
     const pick = (use, mark) => {
       marks.forEach((m) => m.setAttribute("aria-pressed", String(m === mark)));
-      const [start, seconds] = use;
+      const { start, seconds } = use;
       selected.textContent = `${this._day(start)}, ${this._time(
         start,
       )}, ${lasts(seconds)}`;
-      this._load(curve, start, seconds);
+      this._load(curve, use);
     };
     const graph = s(
       "svg",
@@ -545,7 +550,7 @@ class PowerLedgerPanel extends HTMLElement {
       ),
     );
     for (const use of shown) {
-      const [start, seconds] = use;
+      const { start, seconds } = use;
       const y = dates.indexOf(this._date(start)) * high + 16;
       const begin = x(this._hour(start));
       // A long use is a bar. It must not leave the day.
@@ -589,7 +594,17 @@ class PowerLedgerPanel extends HTMLElement {
       marks.push(mark);
       graph.append(mark);
     }
-    box.append(graph, selected, curve);
+    box.append(
+      graph,
+      selected,
+      curve,
+      h(
+        "p",
+        { class: "muted legend" },
+        h("span", {}, h("i", {}), "This device"),
+        h("span", {}, h("i", { class: "line" }), "Everything without a plug"),
+      ),
+    );
     if (shown.length) {
       if (shown.length > 1)
         box.append(
@@ -600,18 +615,15 @@ class PowerLedgerPanel extends HTMLElement {
     return box;
   }
 
-  async _load(target, start, seconds) {
+  async _load(target, use) {
+    const { start, seconds } = use;
     const asked = `${start}`;
     target.dataset.asked = asked;
     if (!target.childElementCount)
       target.replaceChildren(h("div", { class: "waiting muted" }, "Loading …"));
     let graph;
     try {
-      graph = this._power(
-        await this._call("curve", { start, seconds }),
-        start,
-        seconds,
-      );
+      graph = this._power(await this._call("curve", { start, seconds }), use);
     } catch (error) {
       graph = h(
         "div",
@@ -623,13 +635,16 @@ class PowerLedgerPanel extends HTMLElement {
     if (target.dataset.asked === asked) target.replaceChildren(graph);
   }
 
-  _power(curve, start, seconds) {
+  _power(curve, use) {
     const { watts, step } = curve;
     const width = 340;
     const height = 130;
     const left = 44;
     const base = height - 22;
-    const highest = Math.max(500, ...watts.filter((w) => w !== null)) * 1.08;
+    // The same device has the same height each time, unless a lot more is running.
+    const own = use ? use.power : [];
+    const highest =
+      Math.max(500, ...own.map(([, , w]) => w * 1.6), ...watts) * 1.08;
     const every =
       [250, 500, 1000, 2000, 5000].find((e) => highest / e < 4) || 5000;
     const x = (i) =>
@@ -669,21 +684,27 @@ class PowerLedgerPanel extends HTMLElement {
           ),
         ])
         .flat(),
-      seconds
-        ? s("rect", {
-            class: "used",
-            x: x(at(start)),
-            y: 4,
-            width: Math.max(2, x(at(start + seconds)) - x(at(start))),
-            height: base - 4,
-          })
-        : null,
-      parts.map((p) => s("polyline", { class: "power", points: p.join(" ") })),
+      own.map(([after, seconds, w]) => {
+        const begin = x(at(use.start + after));
+        return s("rect", {
+          class: "own",
+          x: begin,
+          y: y(w),
+          width: Math.max(2, x(at(use.start + after + seconds)) - begin),
+          height: base - y(w),
+        });
+      }),
+      parts.map((p) =>
+        s("polyline", {
+          class: use ? "power behind" : "power",
+          points: p.join(" "),
+        }),
+      ),
       s("text", { x: left, y: height - 4 }, this._time(curve.start)),
       s(
         "text",
         { x: width, y: height - 4, "text-anchor": "end" },
-        seconds ? this._time(end) : "now",
+        use ? this._time(end) : "now",
       ),
     );
   }
@@ -870,7 +891,7 @@ class PowerLedgerPanel extends HTMLElement {
     // Another screen can be open by now.
     if (drawn !== this._drawn || !this.isConnected) return;
     if (live) {
-      this._curve.replaceChildren(this._power(live.curve, 0, 0));
+      this._curve.replaceChildren(this._power(live.curve));
       const key = JSON.stringify(live.runs);
       // Only if something is new, so that a button does not move under a finger.
       if (key !== this._runs.dataset.key) {

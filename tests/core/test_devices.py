@@ -121,6 +121,25 @@ def test_another_way_to_run():
     assert kitchen(machine, runs=COFFEE + same_time) == {}
 
 
+def test_a_kettle_that_heats_in_bursts():
+    """Water at 40 degrees needs little energy, in a few bursts."""
+    bursts = [
+        run(d, time, ((watts, 18),), "L3")
+        for d in WEEK
+        for time, watts in (("21:00", 1960), ("21:01", 2000))
+    ]
+    kettle = Device("Kettle")
+    # Not enough for a question about a new device
+    assert kitchen(kettle, runs=bursts[::2]) == {}
+    kettle = confirmed(kettle, kitchen(kettle, runs=ON_L3)["Kettle"])
+    pattern = kitchen(kettle, runs=ON_L3 + bursts)["Kettle"]
+    assert len(pattern.runs) == 2 * len(WEEK)
+    assert [seconds for _, seconds in each_use(pattern)] == [78] * len(WEEK)
+    # With other watts, it is too little to ask about.
+    other = [run(d, "21:00", ((2200, 18),), "L3") for d in WEEK]
+    assert kitchen(kettle, runs=ON_L3 + other) == {}
+
+
 def test_little_energy_is_no_question():
     small = [run(d, "08:00", ((500, 15),)) for d in WEEK]
     assert kitchen(Device("Vacuum cleaner"), runs=small) == {}

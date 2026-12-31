@@ -13,7 +13,16 @@ from math import inf, log
 from statistics import median
 
 from .catalogue import Kind, fit, kind_of
-from .patterns import Known, Pattern, Shape, distance, look, same_phase, uses
+from .patterns import (
+    BREAK,
+    Known,
+    Pattern,
+    Shape,
+    distance,
+    look,
+    same_phase,
+    uses,
+)
 from .runs import Run
 
 # Less is not worth a question.
@@ -22,6 +31,12 @@ ASK_FROM_KWH = 0.01
 ASK_AGAIN_FROM_KWH = 0.02
 # How far the watts of another way to run may be from a known one
 RELATED_WATTS = 0.15
+# With just the same watts, less is enough: a kettle that keeps water at 40 degrees
+# only runs for moments.
+SAME_WATTS = 0.05
+SAME_WATTS_FROM_KWH = 0.005
+# A kettle heats in a few bursts until the water has the right temperature.
+BURSTS = 60
 # Of two patterns that fit equally well, the one that uses more is more useful.
 ENERGY_WEIGHT = 0.5
 
@@ -67,7 +82,9 @@ def questions(
 ) -> dict[str, Pattern]:
     """The pattern to ask about for each device. No pattern is asked about twice."""
     free = [
-        p for p in patterns if not p.known and p.runs and p.kwh / days >= ASK_FROM_KWH
+        p
+        for p in patterns
+        if not p.known and p.runs and p.kwh / days >= SAME_WATTS_FROM_KWH
     ]
     runs = {p.known: p.runs for p in patterns if p.known}
     found = []
@@ -99,10 +116,13 @@ def _points(
 ) -> float | None:
     kind = device.kind
     if device.shapes and not (kind and kind.several):
-        if pattern.kwh / days < ASK_AGAIN_FROM_KWH:
-            return None
-        return _related(device, pattern, runs)
-    if not kind or not (found := fit(look(pattern, days), kind)):
+        points = _related(device, pattern, runs)
+        same = points is not None and points >= -SAME_WATTS
+        enough = SAME_WATTS_FROM_KWH if same else ASK_AGAIN_FROM_KWH
+        return points if pattern.kwh / days >= enough else None
+    if not kind or pattern.kwh / days < ASK_FROM_KWH:
+        return None
+    if not (found := fit(look(pattern, days), kind)):
         return None
     return found[0] + ENERGY_WEIGHT * log(pattern.kwh / days / ASK_FROM_KWH)
 
@@ -129,16 +149,18 @@ def _related(device: Device, pattern: Pattern, runs: Sequence[Run]) -> float | N
     return -nearest if nearest <= RELATED_WATTS else None
 
 
-def each_use(pattern: Pattern) -> list[tuple[float, float]]:
-    """When it was used, and for how many seconds. An oven that switches on and off
-    is one use."""
+def runs_of_uses(pattern: Pattern) -> list[list[Run]]:
+    """An oven that switches on and off is one use."""
     if not pattern.runs:
         return []
-    if not pattern.shapes[0].cycles:
-        return [(r.start, r.seconds) for r in pattern.runs]
+    return uses(pattern.runs, BREAK if pattern.shapes[0].cycles else BURSTS)
+
+
+def each_use(pattern: Pattern) -> list[tuple[float, float]]:
+    """When it was used, and for how many seconds."""
     return [
         (u[0].start, u[-1].start + u[-1].seconds - u[0].start)
-        for u in uses(pattern.runs)
+        for u in runs_of_uses(pattern)
     ]
 
 

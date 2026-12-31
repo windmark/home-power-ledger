@@ -263,11 +263,11 @@ def _tail(run: Run, size: int) -> float:
     return sum(s.seconds for s in run.steps[-size:])
 
 
-def uses(runs: Sequence[Run]) -> list[list[Run]]:
+def uses(runs: Sequence[Run], longest: float = BREAK) -> list[list[Run]]:
     """Runs with only a short break between them are one use."""
     uses = [[runs[0]]]
     for a, b in pairwise(runs):
-        if b.start - a.start - a.seconds <= BREAK:
+        if b.start - a.start - a.seconds <= longest:
             uses[-1].append(b)
         else:
             uses.append([b])

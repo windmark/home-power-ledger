@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## [0.6.0] - 2026-12-31
+
+### Changed
+
+- The graph of a use shows what the device takes by itself, and everything else as a line. Two uses of the same device now look the same, also while something else is on.
+- Short bursts right after each other count as one use.
+
+### Fixed
+
+- A kettle that heats to a low temperature in short bursts is now asked about too.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
