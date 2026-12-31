@@ -181,8 +181,9 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         found = await self.hass.async_add_executor_job(
             find_runs, power, metered, amps, first.timestamp(), end.timestamp()
         )
+        # As it is stored, so that a run is still the same one after a restart.
         self.runs += [
-            r
+            replace(r, start=round(r.start, 1))
             for r in found
             if start.timestamp() < r.start + r.seconds <= self.until.timestamp()
         ]
@@ -321,6 +322,52 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         await self._changed()
         return True
 
+    async def async_move(
+        self, start: float, seconds: float, source: str | None, target: str | None
+    ) -> bool:
+        """A use was another device. None is something that is not in the list."""
+        named = [self.devices.get(n) for n in (source, target) if n]
+        if source == target or not all(d and d.shapes for d in named):
+            return False
+        # The stored times are rounded.
+        starts = frozenset(
+            r.start for r in self.runs if start - 1 <= r.start <= start + seconds
+        )
+        if source:
+            pattern = self.pattern_of(source)
+            starts &= {r.start for r in pattern.runs} if pattern else set()
+        elif target:
+            starts &= self.devices[target].removed
+        if not starts:
+            return False
+        for name, device in self.devices.items():
+            self.devices[name] = replace(
+                device,
+                added=device.added | starts
+                if name == target
+                else device.added - starts,
+                removed=(
+                    device.removed | starts
+                    if name == source
+                    else device.removed - starts
+                    if name == target
+                    else device.removed
+                ),
+            )
+        await self._changed()
+        return True
+
+    async def async_reset(self, name: str) -> bool:
+        """Forgets all answers about a device, so that it is asked about again."""
+        if name not in self.devices:
+            return False
+        if self.devices[name].shapes:
+            self._energy.forget([name])
+        self.devices[name] = Device(name)
+        self._curves.pop(name, None)
+        await self._changed()
+        return True
+
     async def _changed(self) -> None:
         await self._device_store.async_save(self._stored_devices())
         if self.data is not None:
@@ -379,6 +426,8 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
                 tuple(found["phases"]),
                 tuple(Refused(_shape(r), r["phase"]) for r in found["refused"]),
                 found["later"],
+                frozenset(found.get("added", ())),
+                frozenset(found.get("removed", ())),
             )
             self._curves[found["name"]] = found["curves"]
 
@@ -394,6 +443,8 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
                         for r in d.refused
                     ],
                     "later": d.later,
+                    "added": sorted(d.added),
+                    "removed": sorted(d.removed),
                     "curves": self._curves.get(d.name, {}),
                 }
                 for d in self.devices.values()

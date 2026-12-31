@@ -59,6 +59,9 @@ class Known:
     key: str
     shapes: tuple[Shape, ...]
     phase: str | None
+    # The starts of runs that somebody has corrected by hand
+    added: frozenset[float] = frozenset()
+    removed: frozenset[float] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -153,8 +156,15 @@ class _Group:
     shapes: tuple[Shape, ...]
     phase: str | None
     items: list[_Item]
+    added: frozenset[float] = frozenset()
+    removed: frozenset[float] = frozenset()
 
     def distance(self, item: _Item) -> float:
+        # What somebody said counts more than what it looks like.
+        if item[0].start in self.added:
+            return -1.0
+        if item[0].start in self.removed:
+            return inf
         if not same_phase(item[0].phase, self.phase):
             return inf
         return min(distance(item[1], s) for s in self.shapes)
@@ -170,7 +180,7 @@ def find_patterns(
 ) -> list[Pattern]:
     """What was named comes first. The others are sorted by their energy."""
     items = _with_shapes(sorted(runs, key=lambda r: r.start))
-    named = {k.key: _Group(k.shapes, k.phase, []) for k in known}
+    named = {k.key: _Group(k.shapes, k.phase, [], k.added, k.removed) for k in known}
     left = []
     for item in items:
         if group := _nearest(item, list(named.values())):

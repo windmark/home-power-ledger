@@ -58,6 +58,9 @@ class Device:
     refused: tuple[Refused, ...] = ()
     # Do not ask again before this time.
     later: float = 0.0
+    # The starts of runs that somebody has corrected by hand
+    added: frozenset[float] = frozenset()
+    removed: frozenset[float] = frozenset()
 
     @property
     def kind(self) -> Kind | None:
@@ -74,7 +77,7 @@ class Device:
         if not self.shapes:
             return None
         phase = self.phases[0] if self.phases and not self.moves else None
-        return Known(self.name, self.shapes, phase)
+        return Known(self.name, self.shapes, phase, self.added, self.removed)
 
 
 def questions(

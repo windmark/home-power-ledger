@@ -89,12 +89,13 @@ Good to know:
 - Each device exists once, so there is only one kettle. A hob can have several matches, one for each zone.
 - The phase is a hint. A kettle that was confirmed on L3 is not suggested on L1, but a hair dryer can change its socket.
 - Two or three uses make a device more certain. It works best while nothing else large is running.
-- A yes that was wrong: take the device out of the list and add it again.
+- One use belongs to another device: open the device, tap the dot, and then **This use was not the …**. Its energy moves too.
+- An answer was wrong: open the device and tap **Forget my answers and ask again**.
 - The answers do not change the ledger yet. The energy of a found device is an estimate, and still a part of "unmapped".
 
 ### Use the devices in Home Assistant
 
-- **Energy dashboard:** go to **Settings → Dashboards → Energy**, and add a device under **Individual devices**. It has the name from the page. Its energy is in the hours in which it ran, also for the time before you confirmed it.
+- **Energy dashboard:** go to **Settings → Dashboards → Energy**, and add a device under **Individual devices**. It has the name from the page, without "today". Its energy is in the hours in which it ran, also for the time before you confirmed it.
 - **Cards and automations:** each device has a sensor such as **Kettle today**, with the energy of today, when it was last used, and how often today.
 
 A device is recognized when it has finished, and new runs are looked for every 15 minutes. So the numbers can be about 20 minutes late. There is no live power: at the start, a kettle and a hob look the same.

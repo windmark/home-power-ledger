@@ -76,6 +76,7 @@ svg { display: block; fill: currentColor; flex: none; }
 .graph .use[aria-pressed="true"] .mark { opacity: 1; }
 .selected { font-weight: 500; margin: 12px 0 0; }
 .error { color: var(--error-color, #db4437); }
+.wide + .muted, div + .muted { margin-top: 12px; }
 .card > .muted:last-child { margin: 8px 0 0; }
 .live { margin-bottom: 16px; }
 .waiting { min-height: 130px; display: grid; place-items: center; }
@@ -470,7 +471,7 @@ class PowerLedgerPanel extends HTMLElement {
 
   // ---- The last times, and the power of one of them
 
-  _times(uses) {
+  _times(uses, picked) {
     if (!uses.length)
       return h(
         "p",
@@ -515,6 +516,7 @@ class PowerLedgerPanel extends HTMLElement {
         start,
       )}, ${lasts(seconds)}`;
       this._load(curve, use);
+      picked?.(use);
     };
     const graph = s(
       "svg",
@@ -775,11 +777,115 @@ class PowerLedgerPanel extends HTMLElement {
     ];
   }
 
+  // A use that belongs to another device, and the way back
+
+  _wrong(name) {
+    const box = h("div", {});
+    const others = this._data.devices.filter((d) => d.found && d.name !== name);
+    const show = (use) => {
+      const move = (target) => (event) => {
+        const { start, seconds } = use;
+        this._do(
+          event.currentTarget,
+          "move",
+          { start, seconds, source: name, target },
+          () => {
+            this._moved = { start, seconds, source: target, target: name };
+            this._show("detail", name);
+          },
+        );
+      };
+      const chip = (text, target) =>
+        h("button", { class: "chip", onclick: move(target) }, text);
+      box.replaceChildren(
+        h(
+          "button",
+          {
+            class: "wide",
+            onclick: () =>
+              box.replaceChildren(
+                h(
+                  "h2",
+                  {},
+                  `What was it on ${this._format(use.start, {
+                    day: "numeric",
+                    month: "long",
+                  })} at ${this._time(use.start)}?`,
+                ),
+                h(
+                  "div",
+                  { class: "chips" },
+                  others.map((d) => chip(d.name, d.name)),
+                  chip("Something else", null),
+                  h(
+                    "button",
+                    { class: "chip", onclick: () => show(use) },
+                    "Cancel",
+                  ),
+                ),
+              ),
+          },
+          icon("close"),
+          `This use was not the ${lower(name)}`,
+        ),
+      );
+    };
+    return [box, show];
+  }
+
+  _undo(name) {
+    const moved = this._moved;
+    this._moved = null;
+    if (!moved) return null;
+    const to = moved.source ? `to the ${lower(moved.source)}` : "away";
+    return h(
+      "div",
+      { class: "card", role: "status" },
+      h("p", {}, `The use at ${this._time(moved.start)} was moved ${to}.`),
+      h(
+        "button",
+        {
+          class: "chip",
+          onclick: (event) =>
+            this._do(event.currentTarget, "move", moved, () =>
+              this._show("detail", name),
+            ),
+        },
+        "Undo",
+      ),
+    );
+  }
+
+  _again(name) {
+    let sure = false;
+    const text = h("span", {}, "Forget my answers and ask again");
+    return h(
+      "button",
+      {
+        class: "wide",
+        onclick: (event) => {
+          if (!sure) {
+            sure = true;
+            text.textContent = `Tap again to forget the ${lower(name)}`;
+            return;
+          }
+          this._do(event.currentTarget, "reset", { name }, () =>
+            this._show("detail", name),
+          );
+        },
+      },
+      icon("back"),
+      text,
+    );
+  }
+
   _detail(name) {
     const device = this._data.devices.find((d) => d.name === name);
     const { found } = device;
+    const [wrong, picked] = this._wrong(name);
     return [
       this._title(name),
+      this._undo(name),
       found && found.uses.length
         ? [
             h("p", {}, found.habit),
@@ -788,11 +894,12 @@ class PowerLedgerPanel extends HTMLElement {
               { class: "muted" },
               `Uses about ${found.kwh_per_day.toFixed(2)} kWh a day.`,
             ),
-            this._times(found.uses),
+            this._times(found.uses, picked),
+            wrong,
             h(
               "p",
               { class: "muted" },
-              `Its energy is ready for the Energy dashboard: open Settings, Dashboards, Energy, and add “${name}” under Individual devices.`,
+              `Its energy is ready for the Energy dashboard: open Settings, Dashboards, Energy, and add “${name}” under Individual devices. “${name} today” is only for cards and automations.`,
             ),
           ]
         : h(
@@ -825,6 +932,7 @@ class PowerLedgerPanel extends HTMLElement {
         icon("play"),
         "I am using it now",
       ),
+      device.answered ? this._again(name) : null,
     ].flat();
   }
 
