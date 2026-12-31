@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.4.1] - 2026-12-31
+
 ### Fixed
 
 - A plug that reports late could cause long runs that were not there, up to 12 kWh in one test.
