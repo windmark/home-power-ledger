@@ -32,6 +32,7 @@ from .core.devices import Device, Refused, each_use, questions
 from .core.patterns import Pattern, Shape, find_patterns, hours, look, watts_of
 from .core.runs import GRID, LONGEST, Run, Step, find_runs, without_plugs
 from .core.switching import Samples
+from .device_energy import DeviceEnergy, statistic_id
 from .discovery import power_sensors
 
 _LOGGER = logging.getLogger(__name__)
@@ -91,6 +92,7 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         # Of each device: the start of a run, and its curve
         self._curves: dict[str, dict[str, dict[str, Any]]] = {}
         self._live: list[Run] = []
+        self._energy = DeviceEnergy(hass)
         self._busy = asyncio.Lock()
         self.runs: list[Run] = []
         # The time that was looked at
@@ -120,7 +122,6 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         sources = [METHOD, house, *measured, *currents.values()]
         if self.until is None:
             self._restore(await self._store.async_load(), sources)
-            self._restore_devices(await self._device_store.async_load())
 
         now = dt_util.utcnow()
         start = max(self.until or now - LOOK_BACK, now - KEEP)
@@ -134,6 +135,9 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         await self._store.async_save(self._stored(sources))
         return await self._patterns()
 
+    async def async_load_devices(self) -> None:
+        self._restore_devices(await self._device_store.async_load())
+
     async def _sensors(self) -> tuple[str, list[str], dict[str, str]]:
         """The house, the plugs and the currents."""
         plugs = await power_sensors(self.hass, tuple(self._ledger.devices))
@@ -143,12 +147,19 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         return house, measured, by_phase(self.config_entry, CONF_PHASE_CURRENT)
 
     async def _patterns(self) -> list[Pattern]:
-        return await self.hass.async_add_executor_job(
+        found = await self.hass.async_add_executor_job(
             find_patterns,
             tuple(self.runs),
             [known for d in self.devices.values() if (known := d.known)],
             dt_util.get_default_time_zone(),
         )
+        if self.since and self.until:
+            for pattern in found:
+                if pattern.known:
+                    await self._energy.async_write(
+                        pattern.known, pattern.runs, self.since, self.until
+                    )
+        return found
 
     async def _add(
         self,
@@ -246,6 +257,9 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         """kWh"""
         return sum(r.kwh for r in runs) / max(self.days, 1.0)
 
+    def pattern_of(self, name: str) -> Pattern | None:
+        return next((p for p in self.data or [] if p.known == name), None)
+
     def questions(self) -> dict[str, Pattern]:
         """What to ask, by the name of the device."""
         return questions(
@@ -257,7 +271,15 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
 
     async def async_own(self, names: Collection[str]) -> None:
         """All devices that somebody has. The others are forgotten."""
-        self.devices = {n: self.devices.get(n) or Device(n) for n in names}
+        before = self.devices
+        # Two names that only differ in signs would share their statistics.
+        by_id = {statistic_id(n): n for n in reversed(tuple(names))}
+        self.devices = {
+            n: before.get(n) or Device(n) for n in names if n in by_id.values()
+        }
+        self._energy.forget(
+            [n for n, d in before.items() if d.shapes and n not in self.devices]
+        )
         self._curves = {n: c for n, c in self._curves.items() if n in self.devices}
         await self._changed()
 
@@ -487,7 +509,12 @@ def patterns_report(history: RunHistory, with_runs: bool = False) -> dict[str, A
         },
         "devices_without_a_power_sensor": history.without_power,
         "devices": [
-            {"name": d.name, "known": bool(d.shapes), "phases": list(d.phases)}
+            {
+                "name": d.name,
+                "known": bool(d.shapes),
+                "phases": list(d.phases),
+                "energy_statistic": statistic_id(d.name) if d.shapes else None,
+            }
             for d in history.devices.values()
         ],
         "patterns": found,

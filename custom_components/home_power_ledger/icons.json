@@ -24,6 +24,9 @@
       },
       "patterns_to_name": {
         "default": "mdi:tag-search-outline"
+      },
+      "device_today": {
+        "default": "mdi:power-plug-outline"
       }
     }
   },

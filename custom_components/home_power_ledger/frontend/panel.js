@@ -768,6 +768,11 @@ class PowerLedgerPanel extends HTMLElement {
               `Uses about ${found.kwh_per_day.toFixed(2)} kWh a day.`,
             ),
             this._times(found.uses),
+            h(
+              "p",
+              { class: "muted" },
+              `Its energy is ready for the Energy dashboard: open Settings, Dashboards, Energy, and add “${name}” under Individual devices.`,
+            ),
           ]
         : h(
             "p",

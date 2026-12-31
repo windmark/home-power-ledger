@@ -32,10 +32,12 @@ In `custom_components/home_power_ledger/`:
   - `patterns.py`: groups runs that look alike
   - `catalogue.py`: what common devices look like
   - `devices.py`: which pattern belongs to which device of the user, and what to ask
+  - `energy.py`: the energy of runs in each hour
   - `survey.py`: reads a file that the script for the laptop wrote
 - `discovery.py`: finds the sensors for the setup, and the metered devices
 - `coordinator.py`: reads the recorder, and makes the ledger and the report
 - `run_history.py`: reads the recorder for runs, keeps them and the devices, and reports the patterns
+- `device_energy.py`: writes the energy of devices to the statistics
 - `panel.py`, `websocket.py`: the page in the sidebar, and what it asks for
 - `frontend/panel.js`: the page. Plain JavaScript without a build, and without anything from the internet
 - `config_flow.py`: the settings, the import of a survey, and the guided test as a subentry flow

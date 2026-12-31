@@ -4,6 +4,15 @@
 
 ### Added
 
+- The energy of each found device for the Energy dashboard, in the hours in which it ran, with up to 14 days before you confirmed it.
+- A sensor for each found device: its energy today, when it was last used, and how often today.
+
+### Changed
+
+- New runs are looked for every 15 minutes, not once a day.
+
+### Added
+
 - A page in the sidebar that finds your devices: tell it what you own, answer one question for each device, and see the last uses and their power.
 - "I am using it now" learns any device from a use, also one that is in no list or changes its socket.
 

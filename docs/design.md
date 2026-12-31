@@ -120,6 +120,10 @@ The integration finds what comes back again and again among the loads without a 
 - After an answer, another pattern is asked about only if it is close (15 % of the watts), never at the same time as a known run, and uses at least 0.02 kWh a day.
 - The page tells what somebody would notice, for example "2 to 5 minutes, 3 times a day", and not watts or phases.
 
+**Energy** (`device_energy.py`). A device is recognized only when it has finished. So its energy is written to the long-term statistics, for the hours in which it ran. An answer that changes the past changes these too. The own list of metered devices leaves these statistics out, or the ledger would count an estimate as measured.
+
+**No live power.** With the runs of the house, the watts and the phase of the first seconds showed all 38 uses of the kettle, but they also showed a kettle 54 times when it was something else. The microwave and the coffee machine start with the same watts on the same phase.
+
 **What is kept.** The recorder deletes the readings after some days, so the runs are kept for 60 days, and up to three curves for each device. With other sensors or a new plug, all runs are found again from what the recorder still has.
 
 **How good it is.** Replayed with 13 days of the house, with plugs that were hidden from the method:

@@ -176,7 +176,12 @@ async def metered_devices(
     for entity_id in settings.get(CONF_MORE_DEVICES, []):
         found.setdefault(entity_id, "")
     ignored = {house, *settings.get(CONF_IGNORED_DEVICES, [])}
-    return {s: name for s, name in found.items() if s not in ignored}
+    # What this integration found is an estimate, and no plug measures it.
+    return {
+        s: name
+        for s, name in found.items()
+        if s not in ignored and not s.startswith(f"{DOMAIN}:")
+    }
 
 
 def device_name(hass: HomeAssistant, statistic: str) -> str:
