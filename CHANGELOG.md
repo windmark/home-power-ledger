@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.1.0] - 2026-12-31
+
 ### Added
 
 - The ledger: what the house uses each day, what the plugs measure, what tests found, and what is still unmapped.
