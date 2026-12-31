@@ -72,7 +72,24 @@ So that the result is right:
 > [!WARNING]
 > Use only the normal switches of the breakers. Do not open the cabinet, and leave the main switch and the breakers of the inverter alone. Shut down computers on the circuit first, and do not switch off anything that somebody depends on.
 
-A circuit that powers Home Assistant, the network or the inverter's connection cannot be tested like this, because the readings stop.
+A circuit that powers Home Assistant or the network cannot be tested like this, because the readings stop. Use a laptop for it.
+
+### Test circuits that power Home Assistant or the network
+
+A script on a laptop reads the inverter directly, so Home Assistant and the network can be off. It is made for the EcoFlow PowerOcean Plus, needs Python 3.12 or newer, and only reads.
+
+1. **Prepare.** Download this repository to the laptop. Run the laptop on its battery, and keep it awake. It needs a connection to the inverter that does not depend on the circuits that you test, for example a cable.
+2. **Shut down Home Assistant.** It is not known if the inverter answers two readers at once.
+3. **Start the script.** It first shows what the house draws now. If that number is right, the connection works.
+
+   ```sh
+   python3 scripts/record_survey.py --host <address of the inverter>
+   ```
+
+4. **Test.** Type the name of a circuit, and switch it off and on when the script asks. You see each result at once, and can repeat a test. An empty name ends the script.
+5. **Import.** Start Home Assistant again. Open the settings of the integration, select **Import a survey** and give it the file. You choose which circuits to save. A circuit that has the same name already keeps its plugs and gets the new result.
+
+If a circuit cuts the connection to the inverter, its test has no result. The others are not affected.
 
 ### Sensors
 

@@ -2,6 +2,12 @@
 target-version = "py314"
 line-length = 88
 
+[tool.ruff.per-file-target-version]
+# The script for the laptop and the core that it uses run with the Python that a
+# laptop has.
+"scripts/*.py" = "py312"
+"custom_components/home_power_ledger/core/*.py" = "py312"
+
 [tool.ruff.lint]
 select = [
     "ARG",   # unused arguments
@@ -40,7 +46,7 @@ parametrize-values-type = "tuple"
 
 [tool.mypy]
 python_version = "3.14"
-files = ["custom_components", "tests"]
+files = ["custom_components", "tests", "scripts"]
 explicit_package_bases = true
 strict = true
 warn_unreachable = true

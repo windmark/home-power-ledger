@@ -25,7 +25,7 @@ def imports(path: Path) -> set[str]:
 
 def test_the_core_does_not_know_home_assistant():
     for path in (INTEGRATION / "core").glob("*.py"):
-        outside = {i for i in imports(path) if i.startswith((".", "homeassistant"))}
+        outside = {i for i in imports(path) if i.startswith(("..", "homeassistant"))}
         assert not outside, f"{path.name} imports {outside}"
 
 
@@ -49,10 +49,10 @@ def test_every_sensor_and_action_has_an_icon():
 
 def test_the_setup_and_the_settings_have_the_same_texts():
     setup = TEXTS["config"]["step"]["user"]
-    settings = TEXTS["options"]["step"]["init"]
+    settings = TEXTS["options"]["step"]["settings"]
     for key in ("data", "data_description", "sections"):
         assert setup[key] == settings[key]
-    assert TEXTS["config"]["error"] == TEXTS["options"]["error"]
+    assert TEXTS["config"]["error"].items() <= TEXTS["options"]["error"].items()
 
 
 def test_every_problem_of_a_test_has_a_text():
