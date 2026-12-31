@@ -65,7 +65,7 @@ Open the integration, select **Test a circuit or device** and give it a name. Th
 So that the result is right:
 
 - Test when little else switches. After 23:00 is best. If something else changes at the same time, there is no result, and you try again.
-- Loads from about 5 W can be found at night. The phase needs more, often 60 W. Without a phase, plug a kettle into the circuit and test again, or enter the phase yourself.
+- Loads from about 5 W can be found at night. The phase needs more, often 60 W. Without a phase, plug a kettle into the circuit and test again, or enter the phase yourself. A circuit on three phases, like a hob, never shows one.
 - **Not confirmed** means that something else came back than what you switched off. That is normal for a computer that does not start by itself.
 - Select the plugs that are on the circuit. Their always-on load then does not count twice.
 - Turn **Always on** off for something that only happened to run, such as lights.
@@ -96,16 +96,18 @@ One evening can be enough. The file keeps all values of the inverter, so a bette
 
 **The evening**
 
-1. Start after 23:00. The panels are dark, and the battery has reached its reserve at least 5 minutes ago. The script warns if the inverter is still active.
+1. Run the laptop on its battery, without the charger, and turn off its sleep. Start after 23:00. The panels are dark, and the battery has reached its reserve at least 5 minutes ago. The script warns if the inverter is still active.
 2. Make the house as it is at night: lights, televisions and computers off, no washing or cooking.
 3. Unplug the fridge, the freezer and other devices that have a plug with a meter. Keep the doors closed.
-4. Shut down servers and the computer that runs Home Assistant, **not only Home Assistant**. If it starts again during the survey, it can take the connection of the script. You can measure it: type its name, shut it down first, pull its cable instead of a breaker, and type `x` to leave it off.
+4. Shut down servers and the computer that runs Home Assistant, **not only Home Assistant**. If it starts again during the survey, it can take the connection of the script. You can measure such a computer first: type its name, and `s` when the script asks to switch it off. Shut it down, pull its cable and press Enter. Then type `x` to leave it off.
 5. Test one circuit after the other, and the one of the laptop's connection last. Press Enter at the same moment as you switch. For each circuit, note its RCD and what went dark.
-6. At the end, type `check all` and switch all tested circuits off together. The script shows if they add up, and what the house draws without them. You can also check one RCD: use the same name as you gave for the group.
+6. At the end, type `check all` and switch all tested circuits off together, except the one of the laptop's connection. The script shows if they add up, and what the house draws without them. You can also check one RCD: `check` and the same name as you gave for the group.
 7. Type `end`. Switch everything on again, **the fridge and the freezer too**. Look at the heating.
 8. Start Home Assistant. Open the settings of the integration, select **Import a survey** and give it the file. Keep a copy.
 
-It takes about 4 minutes for each circuit, and more with repeats. You can stop at any time with `end`, and go on another evening with the same file. If a circuit cuts the connection, its test has no result and the others are not affected.
+It takes about 4 minutes for each circuit, and more with repeats. You can stop at any time with `end`, and go on another evening with the same file. If a circuit cuts the connection, its test has no result, and the script waits until the inverter answers again.
+
+If you notice a wrong name too late, write it down with `note`, and do not select that circuit in the import.
 
 If an RCD does not stay on, unplug what is on it and try again. If it still does not, call an electrician.
 

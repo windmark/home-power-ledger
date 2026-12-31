@@ -80,7 +80,8 @@ Some circuits power Home Assistant or the network. For these, `scripts/record_su
 - Everything is written at once. After a crash, one line is lost, and the survey goes on with the same file.
 - A reading older than 20 seconds is a gap. An answer that repeats the last one word for word is no reading, because an inverter that hangs would look like a circuit with 0 W.
 - Keys that are pressed during a wait are ignored. They would answer the next question.
-- A test starts only when the house was quiet for 90 seconds, or after 3 minutes.
+- A test starts only when there are readings, and the house was quiet for 90 seconds or 3 minutes have passed.
+- An import does not change what the user has set for a circuit, except the watts.
 - A **check** is a test of several circuits at once, for example an RCD or all. It is never a circuit in the ledger. It shows if the circuits add up.
 - The registers of the inverter are copied from EF-PowerOcean-TcpModbus. They are in one section of the script, and no other code knows them.
 
