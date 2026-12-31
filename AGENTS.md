@@ -45,14 +45,14 @@ In `tests/`:
 - `home.py`: a made-up home with a known answer
 - `core/`: the method, without Home Assistant
 - `test_circuit_test.py`: the guided test, as the user sees it
-- `test_record_survey.py`: the script for the laptop, against a pretended inverter
+- `test_record_survey.py`: the script for the laptop, against a pretended inverter and in a real terminal
 - `test_repository.py`: rules of this file that a test can check
 
 ## Rules
 
 1. The ledger always adds up. Never hide the unmapped part, and never spread it over known devices.
-2. Do not store what can be calculated. Only the result of a test is stored, because the recorder deletes the readings behind it.
-3. No result is better than a wrong one. A test with a disturbance gives none.
+2. Do not store what can be calculated. Only the result of a test is stored, because the recorder deletes the readings behind it. A survey file keeps all readings.
+3. No result is better than a wrong one. A test with a disturbance gives none, or is marked as not confirmed.
 4. The integration only reads. It must not switch anything.
 5. Watts come from the power sensor of the house. The current of a phase only tells which phase it is.
 6. If you change the method, add a test with the made-up home and update `docs/design.md`.

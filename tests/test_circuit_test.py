@@ -138,13 +138,36 @@ async def test_something_else_switched(home, running):
     await flow.choose("switch_off")
     await flow.submit()
     running.load = 0
-    await running.wait(90)
-    running.load, running.base = 80, 2300
+    await running.wait(45)
+    running.base = 2300
+    await running.wait(45)
+    running.load = 80
     await flow.submit()
     await running.wait(90)
     result = await flow.submit()
     assert result["step_id"] == "switch_off"
     assert result["errors"] == {"base": "unsteady"}
+
+
+async def test_a_device_that_does_not_start_again(home, running):
+    flow = Flow(home, running.entry)
+    await flow.start()
+    await flow.submit(OFFICE)
+    await flow.choose("switch_off")
+    await flow.submit()
+    running.load = 0
+    await running.wait(90)
+    running.load = 20
+    await flow.submit()
+    await running.wait(90)
+    result = await flow.submit()
+    assert result["step_id"] == "not_confirmed"
+    assert result["description_placeholders"]["after"] == "20"
+    assert (await flow.submit())["type"] is FlowResultType.CREATE_ENTRY
+    (circuit,) = running.entry.subentries.values()
+    assert circuit.data["watts"] == pytest.approx(80, abs=2)
+    assert circuit.data["after"] == pytest.approx(20, abs=2)
+    assert not circuit.data["confirmed"]
 
 
 async def switch(running, seconds=90):
@@ -188,6 +211,16 @@ async def test_a_power_sensor_in_kw(home, running):
     )
     assert answer["watts"] == pytest.approx(80, abs=2)
     assert answer["phase"] == "L2"
+
+
+async def test_only_the_moment_of_switching_off(home, running):
+    times = await switch(running)
+    del times["switched_on"]
+    answer = await home.services.async_call(
+        DOMAIN, "measure_switch", times, blocking=True, return_response=True
+    )
+    assert answer["watts"] == pytest.approx(80, abs=2)
+    assert not answer["confirmed"]
 
 
 async def test_a_gap_in_the_readings(home, running):
@@ -264,12 +297,29 @@ async def test_change_the_name_and_keep_the_result(home):
     flow = Flow(home, entry, "pc")
     assert (await flow.start())["menu_options"] == ["switch_off", "times", "edit"]
     await flow.choose("edit")
-    result = await flow.submit({"name": "Computer", "part_of": "office"})
+    result = await flow.submit({"name": "Computer", "part_of": "office", "watts": 40.0})
     assert result["reason"] == "reconfigure_successful"
     circuit = entry.subentries["pc"]
     assert circuit.title == "Computer"
     assert circuit.data["watts"] == 40
     assert circuit.data["part_of"] == "office"
+
+
+async def test_correct_a_result_on_a_circuit_that_is_gone(home):
+    await record_home(home)
+    entry = await set_up(
+        home, subentries=[("PC", {"watts": 40.0, "part_of": "gone", "note": "old"})]
+    )
+    flow = Flow(home, entry, "pc")
+    await flow.start()
+    await flow.choose("edit")
+    data = {"name": "PC", "watts": 55.0, "phase": "L3", "always_on": False}
+    assert (await flow.submit(data))["reason"] == "reconfigure_successful"
+    await home.async_block_till_done()
+    data = entry.subentries["pc"].data
+    assert (data["watts"], data["phase"], data["note"]) == (55, "L3", "old")
+    assert "part_of" not in data
+    assert entry.runtime_data.data.tested == 0
 
 
 async def test_needs_the_power_of_the_house(home):

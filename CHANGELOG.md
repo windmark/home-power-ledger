@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Added
+
+- The survey goes on after a crash or on another evening, with the same file. It keeps all values of the inverter, notes and the RCD of each circuit.
+- `check` tests several circuits at once and shows if they add up.
+- The survey warns if the inverter is active, waits for a quiet house, and shows if readings stop or stand still.
+- The import asks which plugs were on a circuit, shows if the tests fit the always-on load, and does not select results that are older than the saved ones.
+- **Always on** can be turned off for a test, and its power and phase can be corrected.
+- Circuits show what is not found yet, and "Always on and unexplained" lists them, the largest first.
+- `measure_switch` works with the moment of switching off alone.
+
+### Changed
+
+- A circuit that comes back different keeps what it drew before, and is marked as not confirmed. Before, it had no result, and a repeat could save a wrong one.
+- The survey ends with `end`, not with an empty name. Surveys of version 0.2.0 cannot be imported.
+
+### Fixed
+
+- A plug that is new, or on a device of a tested circuit, was not taken off the circuit.
+- Metered devices had the names of their sensors after a restart.
+- A house counter that starts again gave negative energy.
+- A device could not be changed after its circuit was removed.
+
 ## [0.2.0] - 2026-12-31
 
 ### Added

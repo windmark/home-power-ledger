@@ -6,7 +6,7 @@ This document tells how Home Power Ledger works and why. Read it before you chan
 
 Answer one question: where does the unmapped electricity go?
 
-In the house that this is made for, plugs explain a third of the energy. Of the rest, about half is a load that never switches, a quarter is small or slow daytime use, and a bit less than a quarter is large and short, like cooking. A load that never switches is invisible to every method that recognizes appliances. So the ledger and the tests come first, and recognition second.
+In the house that this is made for, plugs explain a third of the energy. Of the rest, about half is a load that never switches, a quarter is small or slow daytime use and the inverter itself, and a bit less than a quarter is large and short, like cooking. A load that never switches is invisible to every method that recognizes appliances. So the ledger and the tests come first, and recognition second.
 
 ## Not goals
 
@@ -30,7 +30,7 @@ All values are hourly, from the long-term statistics.
 
 **Energy.** The mean of a day, for the house and for each device. A counter that starts again gives a large negative hour, which counts as zero. A device that the Energy dashboard counts as a part of another device is left out.
 
-**Always on.** For each day, take the 4 hours in a row in which the house draws the least. The mean of the house without the devices is the always-on load of that day. The result is the median of the days. The hours are not fixed, so a night shift does no harm.
+**Always on.** For each day, take the 4 hours in a row in which the house draws the least. The mean of the house without the devices is the always-on load of that day. The result is the median of the days. The hours are not fixed, so a night shift does no harm. Nights before a device had its plug use the median of the others.
 
 The power sensor of the house decides, not its energy counter. In the test data, the counter reported up to 78 W too little over 4 hours at night, and made up for it later. The power sensor was within 2 W of the sum of the phases on all five nights that have phase data. Without a power sensor, the counter has to do.
 
@@ -43,45 +43,67 @@ Over Modbus, a PowerOcean Plus gives the voltage and the current of each phase, 
 
 The always-on load of a phase is only 40 to 180 W, so neither is used. The setup does not suggest sensors of a second integration for the phases. Without power per phase, a test still tells the phase, because it needs only the current.
 
-**Tests.** The always-on load of the devices on a circuit is taken off its result. A device with a tested circuit under **Part of** does not count, because the circuit has it already.
+**Tests.** The always-on load of the devices on a circuit is taken off its result, also of those on its tested devices. A device with a tested circuit under **Part of** does not count, because the circuit has it already. A test that is not **Always on** tells the power, but adds no energy. The import turns it off for a circuit that drew more than all of the always-on load.
 
 ## Method: a test
 
 Somebody switches a circuit off at one time and on at another. Four levels of the house are compared: just before and just after each switch. Each level is a median over up to 90 seconds.
 
-- The 10 seconds before and the 20 seconds after each switch do not count. Nobody presses a button at the exact moment, and some sensors spread a step over several readings.
-- The result is the mean of the two steps. Their difference is the error.
-- There is no result if the steps differ by more than 15 W and 25 %, or if a level is not steady.
+- The 10 seconds before and the 20 seconds after each switch do not count. Nobody presses a button at the exact moment, and the power of the inverter needs about 10 seconds to follow.
+- Each step counts for itself. The first one has to be clean, or there is no result: a level may move by 15 W or 25 % at most.
+- If the second step agrees to 5 W or 10 %, the result is the mean of both, and it is **confirmed**.
+- If not, the first step is the result, and it is not confirmed. It is the only one that shows the circuit as it was. A computer that does not start by itself, or a fridge that waits, comes back different.
+- The error is the difference of the steps or half of what a level moved, and at least 2 W.
 - Only the time near the switches counts, so a device can be off for hours.
 
-**Phase.** The current of one phase must take at least twice as much of the change as the others, and enough for the watts. The watts never come from the current. Small power supplies take more current than their power needs, and the always-on load has many of them.
+**Repeats.** The last confirmed test of a circuit counts. There is one exception: if the first test found clearly more, it stays. The device was gone in the repeat, so both steps agreed on too little. In an earlier version, such a repeat replaced 45 W by "2 W ± 2 W".
 
-**How good it is.** A load was taken away from the real readings of the house for 90 seconds, at random times, 250 times for each case:
+**Phase.** The current of one phase must take at least twice as much of the change as the others, and enough for the watts. The watts never come from the current. Small power supplies take more current than their power needs, and the always-on load has many of them. The inverter changes the currents only in steps of 0.1 A, which is 23 W. So the phase often stays open below 60 W. While the battery feeds the house, it feeds all phases, and the phase was found in 39 of 51 steps of 2 kW instead of in all.
 
-- Between 01:00 and 05:00, loads from 10 to 60 W were found with an error of 4 W or less in 9 of 10 results. About a quarter of the tests gave no result.
-- Between 09:00 and 16:00, the error was 6 W or less for loads up to 60 W, but about 6 of 10 tests gave no result.
+**How good it is.** Loads were added to the real readings of the house, and switched off and on at 400 random times for each case, with up to 3 tests:
 
-Real switches of metered appliances agree. Runs of the dishwasher heater were within 6 % of the plug, and those of the washing machine within 9 %. The dishwasher was always found on the same phase. The washing machine was too, except for one run in which the phase stayed open.
+- Between 01:00 and 05:00, steady loads from 5 to 60 W always had a result. The error was 2 W or less in 9 of 10.
+- Between 22:00 and 24:00, 85 to 90 % had a result, with an error of 5 to 7 W in 9 of 10. In the daytime, only 72 to 77 % had one.
+- 1 to 3 % of the results at night were confirmed and still wrong by more than their error.
+- A load of 45 W that did not start again was never confirmed with a wrong value.
 
-## Method: tests without Home Assistant
+Three times off and on would be more exact than once, but longer waits are not: something else switches in the meantime.
 
-Some circuits power Home Assistant or the network. For these, `scripts/record_survey.py` runs on a laptop with a battery. It reads the inverter every 5 seconds and writes the readings and the times of the switches to a file. The integration imports the file.
+Real cycles of a metered fridge with 20 W agree: 41 of 45 at night had a result, and 9 of 10 were within 1.6 W.
 
-- The laptop uses the same `core/` as Home Assistant, so both give the same result. The file has only readings, and the import calculates again.
-- There is no result if a gap between two readings is longer than 20 seconds. If a circuit cuts the connection to the inverter, the test fails and does not give a wrong number.
-- The power of the house and the currents come from one request, so they are of the same moment.
+## Method: a survey with a laptop
+
+Some circuits power Home Assistant or the network. For these, `scripts/record_survey.py` runs on a laptop with a battery. It reads the inverter every 2 seconds and writes to a file. The integration imports the file.
+
+- The laptop uses the same `core/` as Home Assistant, so both give the same result. The file has readings, times and notes, and the import calculates again.
+- Each reading has all 90 registers that could matter, so that nobody has to repeat the survey for a better method.
+- Everything is written at once. After a crash, one line is lost, and the survey goes on with the same file.
+- A reading older than 20 seconds is a gap. An answer that repeats the last one word for word is no reading, because an inverter that hangs would look like a circuit with 0 W.
+- Keys that are pressed during a wait are ignored. They would answer the next question.
+- A test starts only when there are readings, and the house was quiet for 90 seconds or 3 minutes have passed.
+- An import does not change what the user has set for a circuit, except the watts.
+- A **check** is a test of several circuits at once, for example an RCD or all. It is never a circuit in the ledger. It shows if the circuits add up.
 - The registers of the inverter are copied from EF-PowerOcean-TcpModbus. They are in one section of the script, and no other code knows them.
 
-This was tested with a pretended inverter only. It is not known if the inverter answers a second reader while Home Assistant reads it.
+**The best time.** The power of the house includes the inverter's own use. It falls by about 35 W when the battery reaches its reserve, and by about 60 W when the inverter goes to sleep 5 minutes later. The script warns if the inverter is active.
+
+This was tested with a pretended inverter and with a scan of the registers of a real one. One source says that a PowerOcean answers only one reader at a time, so Home Assistant should not read it during a survey.
 
 ## Limits
 
 - A test is a snapshot. A new device makes it out of date.
 - A breaker shows a circuit, not a device.
+- The inverter's own use and losses are in the power of the house, and no test shows them. They are about 95 W while it is awake at night. An estimate of the energy from the sun and the battery gave between 0.3 and 1.3 kWh a day in December, depending on the way to calculate it. That is not good enough for a line in the ledger.
+- For the same reason, the always-on load is higher after a night on battery than after a night on the grid. In spring it can rise by up to 95 W without a new device.
+- About 40 % of the unmapped energy of the house can be found with breakers at best. The rest is short, or the inverter.
 - A plug that counts in steps of 0.1 kWh can show 0 W always on, because it does not count every few hours. A router with 7 W is an example.
 - A circuit that powers the inverter's connection to the reader cannot be tested, because the readings stop.
 
 ## Next
 
-1. **Recognition of hob, oven and kettle** from the phases, with plain rules. It has to find 8 of 10 runs with at most one false alarm a day, on days that the rules have not seen. Otherwise it stays out.
-2. **Links to what Home Assistant knows**, for example the state of a television. Dropped if it explains less than 0.5 kWh a day.
+Nothing is planned until the survey is done. Two ideas were dropped after a look at the data:
+
+- **Recognition of hob, oven and kettle** from the phases. Only 16 % of the energy of large loads was used while the currents showed the house, and not the panels or the battery.
+- **Links to what Home Assistant knows**, for example the state of a television. The best one explained 0.16 kWh a day.
+
+Worth a look later: one line for all short large loads (about 2.5 kWh a day), and a hint when the always-on load changes for some nights.

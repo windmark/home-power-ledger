@@ -29,16 +29,21 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ADVANCED,
+    CONF_AFTER,
+    CONF_ALWAYS_ON,
     CONF_CIRCUIT_DEVICES,
+    CONF_CONFIRMED,
     CONF_DAYS,
     CONF_DEVICES,
     CONF_ERROR,
     CONF_FROM_ENERGY,
+    CONF_GROUP,
     CONF_HOLD,
     CONF_HOUSE_ENERGY,
     CONF_HOUSE_POWER,
     CONF_IGNORED_DEVICES,
     CONF_MORE_DEVICES,
+    CONF_NOTE,
     CONF_PART_OF,
     CONF_PHASE,
     CONF_PHASE_CURRENT,
@@ -53,8 +58,8 @@ from .const import (
     SUBENTRY_CIRCUIT,
 )
 from .coordinator import LedgerCoordinator, circuits, hold_seconds
-from .core.ledger import MIN_DAYS
-from .core.survey import SurveyError, Tested, read_survey
+from .core.ledger import MIN_DAYS, TOO_MUCH_W
+from .core.survey import Survey, SurveyError, Tested, read_survey
 from .core.switching import Problem, Result, shortest_wait
 from .discovery import suggest
 
@@ -192,24 +197,39 @@ def _in_sections(found: Mapping[str, Any]) -> dict[str, Any]:
     return {**house, CONF_PHASES: phases}
 
 
+def _local(timestamp: float) -> str:
+    time = datetime.fromtimestamp(timestamp, dt_util.get_default_time_zone())
+    return time.isoformat(timespec="seconds")
+
+
 def _stored(result: Result, off: datetime) -> dict[str, Any]:
     """What is kept of a test."""
-    local = off.astimezone(dt_util.get_default_time_zone())
     return {
         CONF_WATTS: round(result.watts, 1),
         CONF_ERROR: round(result.error, 1),
         CONF_PHASE: result.phase,
-        CONF_TESTED: local.isoformat(timespec="seconds"),
+        CONF_TESTED: _local(off.timestamp()),
+        CONF_CONFIRMED: result.confirmed,
+        CONF_AFTER: None if result.after is None else round(result.after, 1),
     }
+
+
+def _label(name: str, result: Result) -> str:
+    """An arrow shows a circuit that came back different."""
+    after = "" if result.after is None else f" → {result.after:.0f} W"
+    doubt = "" if result.confirmed else " (?)"
+    text = f"{name}: {result.watts:.0f} W ± {result.error:.0f} W{after}{doubt}"
+    return f"{text}, {result.phase}" if result.phase else text
 
 
 class LedgerOptionsFlow(OptionsFlow):
     """The settings, and tests that were recorded without Home Assistant."""
 
     def __init__(self) -> None:
-        # The last good test of each circuit
-        self._found: dict[str, tuple[Result, datetime]] = {}
-        self._without_result: list[str] = []
+        self._survey = Survey([])
+        # The circuits that have a result
+        self._found: dict[str, tuple[Tested, Result]] = {}
+        self._chosen: list[str] = []
 
     async def async_step_init(
         self, _user_input: dict[str, Any] | None = None
@@ -221,21 +241,20 @@ class LedgerOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         errors = {}
         if user_input is not None:
+            if self.config_entry.state is not ConfigEntryState.LOADED:
+                return self.async_abort(reason="not_loaded")
             try:
-                tests = await self.hass.async_add_executor_job(
+                self._survey = await self.hass.async_add_executor_job(
                     self._read, user_input[FILE]
                 )
-            except SurveyError, UnicodeDecodeError:
+            except SurveyError:
                 errors[FILE] = "not_a_survey"
             else:
                 self._found = {
-                    t.circuit: (t.result, dt_util.utc_from_timestamp(t.off))
-                    for t in tests
-                    if isinstance(t.result, Result)
+                    t.name: (t, result)
+                    for t in self._survey.circuits
+                    if isinstance(result := t.result, Result)
                 }
-                self._without_result = sorted(
-                    {t.circuit for t in tests} - self._found.keys()
-                )
                 if self._found:
                     return await self.async_step_tests()
                 errors["base"] = "no_results"
@@ -251,31 +270,51 @@ class LedgerOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
-    def _read(self, file_id: str) -> list[Tested]:
+    def _read(self, file_id: str) -> Survey:
         with process_uploaded_file(self.hass, file_id) as path:
-            return read_survey(path.read_text(encoding="utf-8").splitlines())
+            return read_survey(
+                path.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
+
+    def _saved(self, tested: Tested) -> ConfigSubentry | None:
+        """The circuit with this name, or with this test if it has a new name."""
+        known = circuits(self.config_entry)
+        times = {_local(time) for time in tested.times}
+        return next((c for c in known if c.title == tested.name), None) or next(
+            (c for c in known if c.data.get(CONF_TESTED) in times), None
+        )
 
     async def async_step_tests(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         if user_input is not None:
-            for name in user_input[TESTS]:
-                self._import(name, *self._found[name])
-            return self.async_create_entry(data=dict(self.config_entry.options))
-        options = [
-            sel.SelectOptionDict(
-                value=name,
-                label=f"{name}: {r.watts:.0f} W ± {r.error:.0f} W, {r.phase or '?'}",
-            )
-            for name, (r, _) in self._found.items()
+            self._chosen = user_input[TESTS]
+            return await self.async_step_plugs()
+        ledger = self.config_entry.runtime_data.data
+        ranked = sorted(self._found.items(), key=lambda x: x[1][1].watts, reverse=True)
+        newer = [
+            name
+            for name, (tested, _) in ranked
+            if not (saved := self._saved(tested))
+            or saved.data[CONF_TESTED] < _local(tested.times[-1])
         ]
+        checks = [
+            f"{_label(c.name, c.result)} = {total:.0f} W"
+            for c in self._survey.checks
+            if isinstance(c.result, Result)
+            and (total := self._survey.sum_for(c)) is not None
+        ]
+        missing = [c.name for c in self._survey.circuits if c.name not in self._found]
         return self.async_show_form(
             step_id="tests",
             data_schema=vol.Schema(
                 {
-                    vol.Required(TESTS, default=list(self._found)): sel.SelectSelector(
+                    vol.Required(TESTS, default=newer): sel.SelectSelector(
                         sel.SelectSelectorConfig(
-                            options=options,
+                            options=[
+                                sel.SelectOptionDict(value=name, label=_label(name, r))
+                                for name, (_, r) in ranked
+                            ],
                             multiple=True,
                             mode=sel.SelectSelectorMode.LIST,
                         )
@@ -283,17 +322,84 @@ class LedgerOptionsFlow(OptionsFlow):
                 }
             ),
             description_placeholders={
-                "without_result": ", ".join(self._without_result) or "–"
+                "sum": f"{sum(r.watts for _, r in self._found.values()):.0f}",
+                "always_on": "?"
+                if ledger.always_on is None
+                else f"{ledger.always_on:.0f}",
+                "checks": "; ".join(checks) or "–",
+                "without_result": ", ".join(missing) or "–",
+                "damaged": str(self._survey.damaged),
             },
         )
 
-    def _import(self, name: str, result: Result, off: datetime) -> None:
-        """A circuit with the same name keeps its plugs, and gets the new result."""
+    async def async_step_plugs(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Which plugs with an always-on load were in the tests."""
+        coordinator: LedgerCoordinator = self.config_entry.runtime_data
+        always_on = coordinator.data.devices_always_on
+        names = coordinator.devices
+        # The name of a plug is the name of its field.
+        plugs = {
+            f"{name if list(names.values()).count(name) == 1 else s}"
+            f" ({always_on[s]:.0f} W)": s
+            for s, name in names.items()
+            if always_on.get(s, 0.0) >= 1
+        }
+        if user_input is None and plugs and self._chosen:
+            on = {
+                field: name
+                for field, statistic in plugs.items()
+                for name in self._chosen
+                if (saved := self._saved(self._found[name][0]))
+                and statistic in saved.data.get(CONF_CIRCUIT_DEVICES, ())
+            }
+            choice = sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    options=self._chosen, mode=sel.SelectSelectorMode.DROPDOWN
+                )
+            )
+            schema = vol.Schema({vol.Optional(field): choice for field in plugs})
+            return self.async_show_form(
+                step_id="plugs",
+                data_schema=self.add_suggested_values_to_schema(schema, on),
+            )
+        # The first change starts a reload, so the ledger is read before it.
+        always_on_load = coordinator.data.always_on
+        for name in self._chosen:
+            chosen = user_input or {}
+            on_it = [s for f, s in plugs.items() if chosen.get(f) == name]
+            self._import(name, on_it, set(plugs.values()), always_on_load)
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+    def _import(
+        self,
+        name: str,
+        plugs: list[str],
+        asked: set[str],
+        always_on_load: float | None,
+    ) -> None:
         entry, entries = self.config_entry, self.hass.config_entries
-        data = _stored(result, off)
-        known = next((c for c in circuits(entry) if c.title == name), None)
-        if known:
-            entries.async_update_subentry(entry, known, data={**known.data, **data})
+        tested, result = self._found[name]
+        data = {
+            **_stored(result, dt_util.utc_from_timestamp(tested.times[-1])),
+            CONF_CIRCUIT_DEVICES: plugs,
+            CONF_GROUP: tested.group,
+            CONF_NOTE: tested.note,
+            # More than all of the always-on load cannot be always on.
+            CONF_ALWAYS_ON: always_on_load is None
+            or result.watts <= always_on_load + TOO_MUCH_W,
+        }
+        if known := self._saved(tested):
+            # What the user has set, and the survey does not know, stays.
+            old = known.data
+            data[CONF_CIRCUIT_DEVICES] += [
+                plug for plug in old.get(CONF_CIRCUIT_DEVICES, ()) if plug not in asked
+            ]
+            data[CONF_ALWAYS_ON] = old.get(CONF_ALWAYS_ON, data[CONF_ALWAYS_ON])
+            for key in (CONF_PHASE, CONF_GROUP, CONF_NOTE):
+                data[key] = data[key] or old.get(key)
+            entries.async_update_subentry(entry, known, data={**old, **data})
         else:
             entries.async_add_subentry(
                 entry,
@@ -380,7 +486,29 @@ class CircuitFlow(ConfigSubentryFlow):
                     options=others, mode=sel.SelectSelectorMode.DROPDOWN
                 )
             )
+        fields[vol.Required(CONF_ALWAYS_ON, default=True)] = sel.BooleanSelector()
         return vol.Schema(fields)
+
+    def _edit_schema(self) -> vol.Schema:
+        """The result can be corrected too, by somebody who knows better."""
+        return self._circuit_schema().extend(
+            {
+                vol.Required(CONF_WATTS): sel.NumberSelector(
+                    sel.NumberSelectorConfig(
+                        min=0,
+                        max=30000,
+                        step="any",
+                        unit_of_measurement="W",
+                        mode=sel.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(CONF_PHASE): sel.SelectSelector(
+                    sel.SelectSelectorConfig(
+                        options=list(PHASES), mode=sel.SelectSelectorMode.DROPDOWN
+                    )
+                ),
+            }
+        )
 
     def _cannot_test(self) -> str | None:
         entry = self._get_entry()
@@ -425,15 +553,21 @@ class CircuitFlow(ConfigSubentryFlow):
     async def async_step_edit(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
+        known = {c.subentry_id for c in circuits(self._get_entry())}
+        if self._circuit.get(CONF_PART_OF) not in known:
+            # The circuit that it was on is gone.
+            self._circuit.pop(CONF_PART_OF, None)
         if user_input is None:
             return self.async_show_form(
                 step_id="edit",
                 data_schema=self.add_suggested_values_to_schema(
-                    self._circuit_schema(), self._circuit
+                    self._edit_schema(), self._circuit
                 ),
             )
-        kept = (CONF_WATTS, CONF_ERROR, CONF_PHASE, CONF_TESTED)
-        return self._save({**{k: self._circuit[k] for k in kept}, **user_input})
+        # A field that was emptied is not in the input.
+        fields = (CONF_CIRCUIT_DEVICES, CONF_PART_OF)
+        kept = {k: v for k, v in self._circuit.items() if k not in fields}
+        return self._save({**kept, CONF_PHASE: None, **user_input})
 
     async def async_step_switch_off(
         self,
@@ -519,15 +653,22 @@ class CircuitFlow(ConfigSubentryFlow):
     def _show(self, result: Result) -> SubentryFlowResult:
         self._result = result
         return self.async_show_form(
-            step_id="result",
+            # Both save it. The other one tells what to think of.
+            step_id="result" if result.confirmed else "not_confirmed",
             data_schema=vol.Schema({}),
             description_placeholders={
                 "circuit": self._circuit[CONF_NAME],
                 "watts": f"{result.watts:.0f}",
                 "error": f"{result.error:.0f}",
                 "phase": result.phase or "?",
+                "after": "?" if result.after is None else f"{result.after:.0f}",
             },
         )
+
+    async def async_step_not_confirmed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self.async_step_result(user_input)
 
     async def async_step_result(
         self, _user_input: dict[str, Any] | None = None

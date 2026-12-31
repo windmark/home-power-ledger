@@ -9,6 +9,7 @@ import pytest
 from custom_components.home_power_ledger.core.switching import (
     Problem,
     Result,
+    combine,
     measure,
     shortest_wait,
 )
@@ -36,13 +37,71 @@ def test_finds_the_load_with_a_button_pressed_early_or_late(load, late):
     assert result.error < 5
 
 
-def test_something_else_that_switches_gives_no_result():
-    house = [(t, w + (60 if t > 1050 else 0)) for t, w in readings(100)]
+def test_something_else_that_switches_near_the_first_step_gives_no_result():
+    house = [(t, w + (60 if t > 960 else 0)) for t, w in readings(100)]
     assert measure(house, OFF, ON, END) is Problem.UNSTEADY
 
 
-def test_a_load_that_does_not_come_back_gives_no_result():
-    assert measure(readings(100, on=9999), OFF, ON, END) is Problem.UNSTEADY
+def test_something_else_that_switches_later_leaves_the_first_step():
+    house = [(t, w + (60 if t > 1140 else 0)) for t, w in readings(100)]
+    result = measure(house, OFF, ON, END)
+    assert isinstance(result, Result)
+    assert result.watts == pytest.approx(100)
+    assert (result.confirmed, result.after) == (False, None)
+
+
+@pytest.mark.parametrize("back", (0, 20, 95))
+def test_a_load_that_comes_back_different(back):
+    house = [(t, w - (100 - back if t >= ON else 0)) for t, w in readings(100)]
+    result = measure(house, OFF, ON, END)
+    assert isinstance(result, Result)
+    assert result.watts == pytest.approx(100, abs=3)
+    assert result.confirmed is (back == 95)
+    assert result.after == (None if back == 95 else back)
+
+
+def test_a_circuit_that_stays_off():
+    result = measure(readings(45, on=9999), OFF, None, OFF + 90)
+    assert isinstance(result, Result)
+    assert result.watts == pytest.approx(45)
+    assert (result.confirmed, result.after, result.rest) == (False, None, 300)
+
+
+def test_several_breakers_take_longer():
+    """Three of them, 20 seconds apart, off and on."""
+    house = [
+        (t, 300 + sum(50 for d in (0, 20, 40) if not OFF + d <= t < 1200 + d))
+        for t in map(float, range(0, 1400, 5))
+    ]
+    result = measure(house, OFF, 1200, 1330, took=(40.0, 40.0))
+    assert isinstance(result, Result)
+    assert (result.watts, result.confirmed, result.rest) == (150, True, 300)
+
+
+def result(watts, confirmed=True, after=None, phase=None):
+    return Result(watts, 2.0, phase, confirmed, after)
+
+
+def test_repeats():
+    office = result(60, phase="L2")
+    assert combine([Problem.NO_DATA]) is Problem.NO_DATA
+    # Tested again after a lamp was switched off
+    assert combine([office, result(40)]) == result(40, phase="L2")
+    # Something else switched during the first test
+    assert combine([result(61, False, 30), result(60)]) == result(60)
+
+
+def test_a_repeat_does_not_hide_what_has_not_started_again():
+    """A computer that stays off after a power cut."""
+    found = combine([result(45, False, 0), result(0)])
+    assert found == result(45, False, 0)
+    assert combine([Problem.UNSTEADY, result(0)]) == result(0, False)
+
+
+def test_an_old_reading_is_a_gap():
+    house = [(t, w) for t, w in readings(60) if not 1025 < t < 1060]
+    assert isinstance(measure(house, OFF, ON, END), Result)
+    assert measure(house, OFF, ON, END, longest_gap=20) is Problem.NO_DATA
 
 
 def test_a_noisy_house_gives_no_result():
@@ -102,5 +161,8 @@ def test_does_not_guess_the_phase():
     assert phase(690, currents(1.0, 1.0, 1.0)) is None
     # The current does not fit the power, so another phase or a sensor is missing.
     assert phase(1000, currents(l1=0.5)) is None
+    # Too small for a meter with steps of 0.1 A
+    assert phase(8, currents(l1=0.1)) is None
+    assert phase(12, currents(l1=0.05)) is None
     assert phase(230, {}) is None
     assert phase(230, {"L1": [], "L2": [], "L3": []}) is None

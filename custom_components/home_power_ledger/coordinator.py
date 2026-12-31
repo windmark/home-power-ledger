@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -19,6 +19,7 @@ from homeassistant.util.unit_conversion import PowerConverter
 
 from .const import (
     CONF_ADVANCED,
+    CONF_ALWAYS_ON,
     CONF_CIRCUIT_DEVICES,
     CONF_DAYS,
     CONF_DEVICES,
@@ -38,7 +39,7 @@ from .const import (
 )
 from .core.ledger import Circuit, Ledger, Series, make_ledger
 from .core.switching import Problem, Result, Samples, measure, shortest_wait
-from .discovery import metered_devices
+from .discovery import device_name, metered_devices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,22 +66,30 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
 
     def __init__(self, hass: HomeAssistant, entry: LedgerConfigEntry) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
-        # The name of each metered device, by its energy series
-        self.devices: dict[str, str] = {}
+        # The energy series of each metered device, with the name from the settings
+        self._devices: dict[str, str] = {}
+
+    @property
+    def devices(self) -> dict[str, str]:
+        """The name of each metered device, by its energy series. Not stored, as a
+        device can start later than this integration."""
+        return {
+            s: name or device_name(self.hass, s) for s, name in self._devices.items()
+        }
 
     async def async_scheduled_refresh(self, _now: datetime) -> None:
         await self.async_refresh()
 
     async def _async_update_data(self) -> Ledger:
         options = self.config_entry.options
-        self.devices = await metered_devices(
+        self._devices = await metered_devices(
             self.hass, options.get(CONF_DEVICES, {}), options[CONF_HOUSE_ENERGY]
         )
         return await get_instance(self.hass).async_add_executor_job(
-            self._ledger, dict(self.devices)
+            self._ledger, tuple(self._devices)
         )
 
-    def _ledger(self, devices: Mapping[str, str]) -> Ledger:
+    def _ledger(self, devices: Collection[str]) -> Ledger:
         options = self.config_entry.options
         days = int(options.get(CONF_ADVANCED, {}).get(CONF_DAYS, DEFAULT_DAYS))
         today = dt_util.start_of_local_day()
@@ -105,6 +114,7 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
                     s.data[CONF_WATTS],
                     s.data.get(CONF_CIRCUIT_DEVICES, ()),
                     s.data.get(CONF_PART_OF),
+                    s.data.get(CONF_ALWAYS_ON, True),
                 )
                 for s in circuits(self.config_entry)
             ],
@@ -137,23 +147,27 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
             for statistic, found in rows.items()
         }
 
-    async def async_measure(self, off: datetime, on: datetime) -> Result | Problem:
-        """What was switched off at one time and on at the other."""
+    async def async_measure(
+        self, off: datetime, on: datetime | None
+    ) -> Result | Problem:
+        """What was switched off at one time and on at the other, or not yet."""
         end = dt_util.utcnow()
         recorder = get_instance(self.hass)
         # The last readings can still be on their way to the database.
         await recorder.async_block_till_done()
         return await recorder.async_add_executor_job(self._measure, off, on, end)
 
-    def _measure(self, off: datetime, on: datetime, end: datetime) -> Result | Problem:
+    def _measure(
+        self, off: datetime, on: datetime | None, end: datetime
+    ) -> Result | Problem:
         hold = hold_seconds(self.config_entry)
         start = off - timedelta(seconds=hold)
-        end = min(end, on + timedelta(seconds=hold))
+        end = min(end, (on or off) + timedelta(seconds=hold))
         currents = _by_phase(self.config_entry, CONF_PHASE_CURRENT)
         return measure(
             self._samples(self.config_entry.options[CONF_HOUSE_POWER], start, end),
             off.timestamp(),
-            on.timestamp(),
+            on.timestamp() if on else None,
             end.timestamp(),
             {
                 name: self._samples(entity_id, start, end)
@@ -193,6 +207,7 @@ def _value(state: State) -> float | None:
 def report(coordinator: LedgerCoordinator) -> dict[str, Any]:
     """Everything in one answer, for an agent or a diagnostics download."""
     ledger = coordinator.data
+    names = coordinator.devices
     return {
         "days": ledger.days,
         "first_day": ledger.first_day,
@@ -214,7 +229,7 @@ def report(coordinator: LedgerCoordinator) -> dict[str, Any]:
         "phase_days": ledger.phase_days,
         "devices": [
             {
-                "name": coordinator.devices.get(statistic, statistic),
+                "name": names.get(statistic, statistic),
                 "statistic": statistic,
                 "kwh_per_day": round(energy, 2),
                 "always_on_watts": round(ledger.devices_always_on[statistic], 1),
@@ -231,8 +246,15 @@ def report(coordinator: LedgerCoordinator) -> dict[str, Any]:
                 "always_on_without_plugs_watts": _round(
                     ledger.circuits.get(s.subentry_id), 0
                 ),
+                "not_found_yet_watts": _round(
+                    ledger.circuits_left.get(s.subentry_id), 0
+                ),
             }
-            for s in circuits(coordinator.config_entry)
+            for s in sorted(
+                circuits(coordinator.config_entry),
+                key=lambda s: s.data[CONF_WATTS],
+                reverse=True,
+            )
         ],
     }
 

@@ -164,7 +164,7 @@ async def suggest(hass: HomeAssistant) -> dict[str, Any]:
 async def metered_devices(
     hass: HomeAssistant, settings: Mapping[str, Any], house: str
 ) -> dict[str, str]:
-    """The energy series of each metered device, with its name.
+    """The energy series of each metered device, with its name in the settings.
 
     A device that the Energy dashboard counts as a part of another one is left
     out, because the other one has its energy already."""
@@ -176,14 +176,10 @@ async def metered_devices(
     for entity_id in settings.get(CONF_MORE_DEVICES, []):
         found.setdefault(entity_id, "")
     ignored = {house, *settings.get(CONF_IGNORED_DEVICES, [])}
-    return {
-        statistic: name or _device_name(hass, statistic)
-        for statistic, name in found.items()
-        if statistic not in ignored
-    }
+    return {s: name for s, name in found.items() if s not in ignored}
 
 
-def _device_name(hass: HomeAssistant, statistic: str) -> str:
+def device_name(hass: HomeAssistant, statistic: str) -> str:
     state = hass.states.get(statistic)
     if not state:
         return statistic
