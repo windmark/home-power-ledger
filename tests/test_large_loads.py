@@ -204,7 +204,12 @@ async def test_not_yes(home, ask, answer, later):
 async def test_the_power_of_a_use(ask, monkeypatch):
     overview = await ask("own", names=["Kettle"])
     question = device(overview, "Kettle")["question"]
-    start, seconds = question["uses"][-1]
+    use = question["uses"][-1]
+    start, seconds = use["start"], use["seconds"]
+    # Only the kettle, without the 300 W of everything else
+    ((after, lasts, watts),) = use["power"]
+    assert after == 0
+    assert (lasts, watts) == pytest.approx((200, 2000), rel=0.03)
     curve = await ask("curve", start=start, seconds=seconds)
     assert max(curve["watts"]) == 2300
     assert curve["watts"][0] == 300
@@ -217,7 +222,10 @@ async def test_the_power_of_a_use(ask, monkeypatch):
     )
     assert await ask("curve", start=start, seconds=seconds) == curve
     first = question["uses"][0]
-    assert await ask("curve", start=first[0], seconds=first[1]) == "not_found"
+    assert (
+        await ask("curve", start=first["start"], seconds=first["seconds"])
+        == "not_found"
+    )
 
 
 async def test_i_am_using_it_now(home, ask, freezer):

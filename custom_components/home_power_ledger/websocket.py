@@ -14,8 +14,9 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .core.catalogue import kinds_without_plug
-from .core.devices import each_use, habit
+from .core.devices import each_use, habit, runs_of_uses
 from .core.patterns import Pattern
+from .core.runs import Run
 from .run_history import RunHistory
 
 # How many days the page can show
@@ -59,12 +60,27 @@ def _command(schema: dict[Any, Any]) -> Callable[[_Handler], Any]:
     return decorate
 
 
-def _uses(pattern: Pattern) -> list[list[float]]:
+def _own_power(use: list[Run]) -> list[list[int]]:
+    """What the device draws by itself: when, for how long, and how much."""
+    power = []
+    for run in use:
+        after = run.start - use[0].start
+        for step in run.steps:
+            power.append([round(after), round(step.seconds), round(step.watts)])
+            after += step.seconds
+    return power
+
+
+def _uses(pattern: Pattern) -> list[_Message]:
     oldest = dt_util.utcnow().timestamp() - DAYS * 86400
     return [
-        [round(start, 1), round(seconds)]
-        for start, seconds in each_use(pattern)
-        if start >= oldest
+        {
+            "start": round(use[0].start, 1),
+            "seconds": round(use[-1].start + use[-1].seconds - use[0].start),
+            "power": _own_power(use),
+        }
+        for use in runs_of_uses(pattern)
+        if use[0].start >= oldest
     ]
 
 
