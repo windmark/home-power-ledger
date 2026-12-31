@@ -1,0 +1,199 @@
+"""The ledger as sensors. They change once a day."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.config_entries import ConfigSubentry
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfPower
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import (
+    CONF_ERROR,
+    CONF_PHASE,
+    CONF_PHASE_POWER,
+    CONF_PHASES,
+    CONF_TESTED,
+    CONF_WATTS,
+    DOMAIN,
+    PHASES,
+)
+from .coordinator import LedgerConfigEntry, LedgerCoordinator, circuits
+from .core.ledger import Ledger
+
+
+@dataclass(frozen=True, kw_only=True)
+class LedgerDescription(SensorEntityDescription):
+    value: Callable[[Ledger], float | str | None]
+    details: Callable[[Ledger], Mapping[str, Any]] = lambda _: {}
+
+
+def _round(value: float | None, digits: int = 1) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def _watts(key: str) -> dict[str, Any]:
+    return {
+        "key": key,
+        "translation_key": key,
+        "device_class": SensorDeviceClass.POWER,
+        "native_unit_of_measurement": UnitOfPower.WATT,
+        "state_class": SensorStateClass.MEASUREMENT,
+        "suggested_display_precision": 0,
+    }
+
+
+HOUSE = (
+    LedgerDescription(
+        key="unmapped_energy",
+        translation_key="unmapped_energy",
+        native_unit_of_measurement="kWh/d",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value=lambda x: x.unmapped,
+        details=lambda x: {
+            "house": _round(x.house, 2),
+            "measured_by_plugs": _round(x.measured, 2),
+            "found_by_tests": _round(x.tested, 2),
+        },
+    ),
+    LedgerDescription(
+        key="unmapped_share",
+        translation_key="unmapped_share",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value=lambda x: None if x.unmapped_share is None else x.unmapped_share * 100,
+    ),
+    LedgerDescription(
+        **_watts("always_on"),
+        value=lambda x: x.always_on,
+        details=lambda x: {"measured_by_plugs": _round(x.always_on_measured)},
+    ),
+    LedgerDescription(
+        **_watts("always_on_unexplained"),
+        value=lambda x: x.always_on_unexplained,
+        details=lambda x: {"found_by_tests": _round(x.always_on_tested)},
+    ),
+    LedgerDescription(
+        key="status",
+        translation_key="status",
+        device_class=SensorDeviceClass.ENUM,
+        options=["ready", "collecting"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value=lambda x: "ready" if x.ready else "collecting",
+        details=lambda x: {
+            "days": x.days,
+            "first_day": x.first_day,
+            "last_day": x.last_day,
+            "phase_days": x.phase_days,
+        },
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: LedgerConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    has_phases = entry.options.get(CONF_PHASES, {}).get(CONF_PHASE_POWER)
+    sensors: list[LedgerEntity] = [
+        *(LedgerSensor(coordinator, d) for d in HOUSE),
+        *(PhaseSensor(coordinator, name) for name in PHASES if has_phases),
+        *(CircuitSensor(coordinator, circuit) for circuit in circuits(entry)),
+    ]
+    registry = er.async_get(hass)
+    current = {sensor.unique_id for sensor in sensors}
+    # Of circuits that were removed, and of phases that are no longer set
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id not in current:
+            registry.async_remove(entity.entity_id)
+    async_add_entities(sensors)
+
+
+class LedgerEntity(CoordinatorEntity[LedgerCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: LedgerCoordinator, key: str) -> None:
+        super().__init__(coordinator)
+        entry_id = coordinator.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry_id)},
+            name="Home Power Ledger",
+            entry_type=DeviceEntryType.SERVICE,
+        )
+
+
+class LedgerSensor(LedgerEntity):
+    """One number of the ledger."""
+
+    entity_description: LedgerDescription
+
+    def __init__(
+        self, coordinator: LedgerCoordinator, description: LedgerDescription
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> float | str | None:
+        return self.entity_description.value(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        return self.entity_description.details(self.coordinator.data)
+
+
+class PhaseSensor(LedgerEntity):
+    """What a phase draws all the time, with the metered devices."""
+
+    entity_description = SensorEntityDescription(**_watts("phase_always_on"))
+
+    def __init__(self, coordinator: LedgerCoordinator, phase: str) -> None:
+        super().__init__(coordinator, f"always_on_{phase.lower()}")
+        self._phase = phase
+        self._attr_translation_placeholders = {"phase": phase}
+
+    @property
+    def native_value(self) -> float | None:
+        return self.coordinator.data.phases.get(self._phase)
+
+
+class CircuitSensor(LedgerEntity):
+    """What a circuit or a device drew when it was tested."""
+
+    entity_description = SensorEntityDescription(**_watts("circuit"))
+
+    def __init__(self, coordinator: LedgerCoordinator, circuit: ConfigSubentry) -> None:
+        super().__init__(coordinator, circuit.subentry_id)
+        self._circuit = circuit
+        self._attr_translation_placeholders = {"circuit": circuit.title}
+
+    @property
+    def native_value(self) -> float:
+        return float(self._circuit.data[CONF_WATTS])
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        own = self.coordinator.data.circuits.get(self._circuit.subentry_id)
+        return {
+            "error": self._circuit.data[CONF_ERROR],
+            "phase": self._circuit.data[CONF_PHASE],
+            "tested": self._circuit.data[CONF_TESTED],
+            "without_plugs": _round(own),
+        }
