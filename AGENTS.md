@@ -1,0 +1,56 @@
+# AGENTS.md
+
+Rules and a project map for coding agents and human contributors. Read this file before you change code.
+
+## Project
+
+Home Power Ledger is a Home Assistant integration. It shows which part of the electricity of a home is measured, tested or unmapped. [docs/design.md](docs/design.md) explains the method, what was tried before and what comes next.
+
+It is made for one house. Do not add support for hardware that nobody has asked for, but never put a sensor, a device or a number of that house in the code: discovery suggests it, and a setting holds it.
+
+## Commands
+
+You need [uv](https://docs.astral.sh/uv/) and Node.js.
+
+- Install: `uv venv --python 3.14 && uv pip install -r requirements-development.txt`
+- Test: `uv run --no-project pytest -n auto`
+- Types: `uv run --no-project mypy`
+- Lint: `uv run --no-project pre-commit run --all-files`
+
+CI runs the same checks, HACS validation and hassfest.
+
+## Project map
+
+In `custom_components/home_power_ledger/`:
+
+- `core/`: the method. Plain Python with no Home Assistant import
+  - `ledger.py`: the ledger and the always-on load, from hourly values
+  - `switching.py`: what a circuit draws, from switching it off and on
+- `discovery.py`: finds the sensors for the setup, and the metered devices
+- `coordinator.py`: reads the recorder, and makes the ledger and the report
+- `config_flow.py`: the settings, and the guided test as a subentry flow
+- `sensor.py`, `services.py`, `diagnostics.py`: the results
+- `translations/en.json`: all texts of the integration
+
+In `tests/`:
+
+- `home.py`: a made-up home with a known answer
+- `core/`: the method, without Home Assistant
+- `test_circuit_test.py`: the guided test, as the user sees it
+- `test_repository.py`: rules of this file that a test can check
+
+## Rules
+
+1. The ledger always adds up. Never hide the unmapped part, and never spread it over known devices.
+2. Do not store what can be calculated. Only the result of a test is stored, because the recorder deletes the readings behind it.
+3. No result is better than a wrong one. A test with a disturbance gives none.
+4. The integration only reads. It must not switch anything.
+5. Watts come from the power sensor of the house. The current of a phase only tells which phase it is.
+6. If you change the method, add a test with the made-up home and update `docs/design.md`.
+7. Never commit data or entity names from a real home.
+8. Write docs and texts in plain English: short sentences, active voice, one idea for each sentence.
+9. Note user-facing changes under `Unreleased` in `CHANGELOG.md`.
+
+## Releases
+
+Each merge to `main` that changes `custom_components/` releases the next minor version after CI passes. For a patch or major release, set `version` in `manifest.json` in the pull request.
