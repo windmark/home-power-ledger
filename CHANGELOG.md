@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.4.2] - 2026-12-31
+
 ### Fixed
 
 - Two devices with a plug that switched soon after each other could still cause a long run that was not there.
