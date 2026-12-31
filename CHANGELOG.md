@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- A script for a laptop that tests circuits while Home Assistant and the network are off, and the import of its file.
+
 ## [0.1.0] - 2026-12-31
 
 ### Added

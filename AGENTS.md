@@ -8,6 +8,8 @@ Home Power Ledger is a Home Assistant integration. It shows which part of the el
 
 It is made for one house. Do not add support for hardware that nobody has asked for, but never put a sensor, a device or a number of that house in the code: discovery suggests it, and a setting holds it.
 
+One exception: `scripts/record_survey.py` knows how to read the inverter, because no integration runs at that time. Those values stay in the section that is named after EF-PowerOcean-TcpModbus. The script needs only Python 3.12 and its standard library, and so does `core/`.
+
 ## Commands
 
 You need [uv](https://docs.astral.sh/uv/) and Node.js.
@@ -26,17 +28,24 @@ In `custom_components/home_power_ledger/`:
 - `core/`: the method. Plain Python with no Home Assistant import
   - `ledger.py`: the ledger and the always-on load, from hourly values
   - `switching.py`: what a circuit draws, from switching it off and on
+  - `survey.py`: reads a file that the script for the laptop wrote
 - `discovery.py`: finds the sensors for the setup, and the metered devices
 - `coordinator.py`: reads the recorder, and makes the ledger and the report
-- `config_flow.py`: the settings, and the guided test as a subentry flow
+- `config_flow.py`: the settings, the import of a survey, and the guided test as a subentry flow
 - `sensor.py`, `services.py`, `diagnostics.py`: the results
 - `translations/en.json`: all texts of the integration
+
+In `scripts/`:
+
+- `record_survey.py`: tests circuits from a laptop while Home Assistant is off
+- `release.mjs`: makes a release in CI
 
 In `tests/`:
 
 - `home.py`: a made-up home with a known answer
 - `core/`: the method, without Home Assistant
 - `test_circuit_test.py`: the guided test, as the user sees it
+- `test_record_survey.py`: the script for the laptop, against a pretended inverter
 - `test_repository.py`: rules of this file that a test can check
 
 ## Rules

@@ -63,14 +63,25 @@ Somebody switches a circuit off at one time and on at another. Four levels of th
 
 Real switches of metered appliances agree. Runs of the dishwasher heater were within 6 % of the plug, and those of the washing machine within 9 %. The dishwasher was always found on the same phase. The washing machine was too, except for one run in which the phase stayed open.
 
+## Method: tests without Home Assistant
+
+Some circuits power Home Assistant or the network. For these, `scripts/record_survey.py` runs on a laptop with a battery. It reads the inverter every 5 seconds and writes the readings and the times of the switches to a file. The integration imports the file.
+
+- The laptop uses the same `core/` as Home Assistant, so both give the same result. The file has only readings, and the import calculates again.
+- There is no result if a gap between two readings is longer than 20 seconds. If a circuit cuts the connection to the inverter, the test fails and does not give a wrong number.
+- The power of the house and the currents come from one request, so they are of the same moment.
+- The registers of the inverter are copied from EF-PowerOcean-TcpModbus. They are in one section of the script, and no other code knows them.
+
+This was tested with a pretended inverter only. It is not known if the inverter answers a second reader while Home Assistant reads it.
+
 ## Limits
 
 - A test is a snapshot. A new device makes it out of date.
 - A breaker shows a circuit, not a device.
-- A circuit that powers Home Assistant, the network or the inverter's connection cannot be tested, because the readings stop.
+- A plug that counts in steps of 0.1 kWh can show 0 W always on, because it does not count every few hours. A router with 7 W is an example.
+- A circuit that powers the inverter's connection to the reader cannot be tested, because the readings stop.
 
 ## Next
 
-1. **Tests while Home Assistant is off.** A laptop on battery reads the inverter and writes a file, and this integration reads the file. How to read an inverter belongs in the integration for that inverter, not here.
-2. **Recognition of hob, oven and kettle** from the phases, with plain rules. It has to find 8 of 10 runs with at most one false alarm a day, on days that the rules have not seen. Otherwise it stays out.
-3. **Links to what Home Assistant knows**, for example the state of a television. Dropped if it explains less than 0.5 kWh a day.
+1. **Recognition of hob, oven and kettle** from the phases, with plain rules. It has to find 8 of 10 runs with at most one false alarm a day, on days that the rules have not seen. Otherwise it stays out.
+2. **Links to what Home Assistant knows**, for example the state of a television. Dropped if it explains less than 0.5 kWh a day.
