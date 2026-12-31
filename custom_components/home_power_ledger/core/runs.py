@@ -7,6 +7,7 @@ often differ there: a coffee machine heats up, and then goes on with less.
 
 from __future__ import annotations
 
+from bisect import bisect_left, insort
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -28,6 +29,8 @@ FIT = 0.12
 GONE = 0.5
 # A shorter run is a motor that starts, or two sensors that do not agree.
 SHORTEST = 10
+# A run that lasts longer has to stay above what was there before.
+LONG = 30 * 60
 # After this time, it is not a run but something that was left on.
 LONGEST = 6 * 3600
 # A sensor that is gone for a moment has probably not changed.
@@ -35,9 +38,10 @@ SHORT_GAP = 30
 # How late a plug can report a change that the house shows already
 PLUG_DELAY = 40
 PLUG_SHARE = 0.6
-# What is always on does not stop for such a short time. It is a plug and the house
-# that do not agree.
-DIP = 90
+# What the house draws for most of this time, before and after, is always on. It does
+# not stop for a moment. Less than that means that a plug and the house do not agree.
+BASE_TIME = 15 * 60
+BASE_SHARE = 0.3
 # The share of the watts that has to be on one phase, and its lead on the next.
 # It is less than for a test, because more happens at the same time.
 PHASE_SHARE = 0.4
@@ -140,28 +144,18 @@ def _runs(power: Sequence[float]) -> Iterator[tuple[float, float, _Open]]:
     """Each run with its start and end on the grid."""
     on: list[_Open] = []
     base = 0.0
-    # What the base was before it fell, and when it fell
-    higher, fell = 0.0, -inf
-    # At first, something can be on already. Then the base is too high.
-    trusted = False
     before: _Level | None = None
     for level in _levels(power):
         if level is None or before is None:
             on.clear()
             before = level
             base = level.ends if level else 0.0
-            fell, trusted = -inf, False
             continue
         change = level.begins - before.ends
-        if not on and change > 0 and before.last - fell <= DIP / GRID:
-            # It only comes back to what it was.
-            base = higher
-            change = level.begins - base
         jumps = abs(change) >= MIN_WATTS / 2
         at = _moment(power, before, level) if jumps else level.first
         if change >= MIN_WATTS:
             on.append(_Open(change, [(at, [])]))
-            trusted = True
         elif jumps and change < 0 and on:
             for closed in _closed(on, -change, level.begins - base):
                 on.remove(closed)
@@ -184,12 +178,7 @@ def _runs(power: Sequence[float]) -> Iterator[tuple[float, float, _Open]]:
             on[-1].steps[-1][1].extend([max(0.0, seen)] * size)
             for old in [o for o in on if level.last - o.steps[0][0] > LONGEST / GRID]:
                 on.remove(old)
-                trusted = False
         if not on:
-            if level.ends < base - FIT_W:
-                if trusted and level.first - fell > DIP / GRID:
-                    higher, fell = base, level.first
-                trusted = True
             base = level.ends
         before = level
 
@@ -224,12 +213,10 @@ def find_runs(
     """The runs that start and end in this time."""
     power = _filled(on_grid(house, start, end), SHORT_GAP // GRID)
     metered = [_of_plug(on_grid(_in_time(p, power, start), start, end)) for p in plugs]
-    # Less than nothing means that a plug and the house do not agree yet.
-    rest = [
-        nan if isnan(left := x - sum(p[i] for p in metered)) else max(0.0, left)
-        for i, x in enumerate(power)
-    ]
+    left = [x - sum(p[i] for p in metered) for i, x in enumerate(power)]
+    rest = _without_dips(left, metered)
     amps = {name: on_grid(samples, start, end) for name, samples in currents.items()}
+    low = _low(rest)
     found = []
     for first, last, device in _runs(rest):
         steps = []
@@ -242,9 +229,19 @@ def find_runs(
         short = (last - first) * GRID < SHORTEST
         if short or highest < MIN_WATTS or _is_late_plug(metered, first, last, highest):
             continue
+        if (last - first) * GRID > LONG and not _is_higher(
+            rest[int(first) + 1 : int(last)], low[int(first)], steps[0].watts
+        ):
+            continue
         phase = _phase(amps, first, last, steps[0].watts)
         found.append(Run(start + first * GRID, tuple(steps), phase))
     return sorted(found, key=lambda r: r.start)
+
+
+def _is_higher(during: Sequence[float], before: float, watts: float) -> bool:
+    """A long run can be a mistake: something went off for a moment, and came back."""
+    known = [x for x in during if not isnan(x)]
+    return bool(known) and median(known) - before >= watts / 2
 
 
 def _joined(steps: Collection[Step]) -> list[Step]:
@@ -269,6 +266,42 @@ def _filled(values: Sequence[float], longest: float) -> list[float]:
         last = x if gap == 0 else last
         filled.append(last if gap <= longest else nan)
     return filled
+
+
+def _low(power: Sequence[float]) -> list[float]:
+    """What the house drew most of the time before each moment."""
+    window = BASE_TIME // GRID
+    low: list[float] = []
+    ordered: list[float] = []
+    for i, x in enumerate(power):
+        if not isnan(x):
+            insort(ordered, x)
+        if i >= window and not isnan(old := power[i - window]):
+            del ordered[bisect_left(ordered, old)]
+        low.append(ordered[int(len(ordered) * BASE_SHARE)] if ordered else 0.0)
+    return low
+
+
+def _without_dips(
+    power: Sequence[float], plugs: Collection[Sequence[float]]
+) -> list[float]:
+    """Lifts the power to the base where a plug has just changed. Elsewhere, a pause
+    of a device is real."""
+    delay = PLUG_DELAY // GRID
+    changing = {
+        j
+        for p in plugs
+        for i, (a, b) in enumerate(pairwise(p), 1)
+        if abs(b - a) >= MIN_WATTS / 4
+        for j in range(i - delay, i + delay + 1)
+    }
+    window = BASE_TIME // GRID
+    low = _low(power)
+    last = len(power) - 1
+    return [
+        max(x, 0.0, min(low[i], low[min(last, i + window - 1)])) if i in changing else x
+        for i, x in enumerate(power)
+    ]
 
 
 def _of_plug(values: Sequence[float]) -> list[float]:
