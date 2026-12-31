@@ -28,10 +28,14 @@ In `custom_components/home_power_ledger/`:
 - `core/`: the method. Plain Python with no Home Assistant import
   - `ledger.py`: the ledger and the always-on load, from hourly values
   - `switching.py`: what a circuit draws, from switching it off and on
+  - `runs.py`: finds the runs of large loads, with their steps
+  - `patterns.py`: groups runs that look alike
+  - `catalogue.py`: what common devices look like, to suggest names
   - `survey.py`: reads a file that the script for the laptop wrote
 - `discovery.py`: finds the sensors for the setup, and the metered devices
 - `coordinator.py`: reads the recorder, and makes the ledger and the report
-- `config_flow.py`: the settings, the import of a survey, and the guided test as a subentry flow
+- `run_history.py`: reads the recorder for runs, keeps them, and reports the patterns
+- `config_flow.py`: the settings, the import of a survey, and the guided test and the names of large loads as subentry flows
 - `sensor.py`, `services.py`, `diagnostics.py`: the results
 - `translations/en.json`: all texts of the integration
 
@@ -42,8 +46,9 @@ In `scripts/`:
 
 In `tests/`:
 
-- `home.py`: a made-up home with a known answer
+- `home.py`, `kitchen.py`: a made-up home with a known answer
 - `core/`: the method, without Home Assistant
+- `test_large_loads.py`: the patterns, from the recorder to a name
 - `test_circuit_test.py`: the guided test, as the user sees it
 - `test_record_survey.py`: the script for the laptop, against a pretended inverter and in a real terminal
 - `test_repository.py`: rules of this file that a test can check
@@ -51,7 +56,7 @@ In `tests/`:
 ## Rules
 
 1. The ledger always adds up. Never hide the unmapped part, and never spread it over known devices.
-2. Do not store what can be calculated. Only the result of a test is stored, because the recorder deletes the readings behind it. A survey file keeps all readings.
+2. Do not store what can be calculated. Only the result of a test and the runs of large loads are stored, because the recorder deletes the readings behind them. A survey file keeps all readings.
 3. No result is better than a wrong one. A test with a disturbance gives none, or is marked as not confirmed.
 4. The integration only reads. It must not switch anything.
 5. Watts come from the power sensor of the house. The current of a phase only tells which phase it is.

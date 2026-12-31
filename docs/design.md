@@ -6,7 +6,7 @@ This document tells how Home Power Ledger works and why. Read it before you chan
 
 Answer one question: where does the unmapped electricity go?
 
-In the house that this is made for, plugs explain a third of the energy. Of the rest, about half is a load that never switches, a quarter is small or slow daytime use and the inverter itself, and a bit less than a quarter is large and short, like cooking. A load that never switches is invisible to every method that recognizes appliances. So the ledger and the tests come first, and recognition second.
+In the house that this is made for, plugs explain a third of the energy. Of the rest, about half is a load that never switches, a quarter is small or slow daytime use and the inverter itself, and a bit less than a quarter is large and short, like cooking. A load that never switches is invisible to every method that recognizes appliances. So the ledger and the tests come first, and recognition second. Large loads get suggestions, and a person decides.
 
 ## Not goals
 
@@ -89,6 +89,40 @@ Some circuits power Home Assistant or the network. For these, `scripts/record_su
 
 This was tested with a pretended inverter and with a scan of the registers of a real one. One source says that a PowerOcean answers only one reader at a time, so Home Assistant should not read it during a survey.
 
+## Method: large loads
+
+The integration finds what comes back again and again among the loads without a plug, and suggests names. A person decides.
+
+**Runs** (`core/runs.py`). The power of the house without the plugs is put on a grid of 5 seconds. Parts in which nothing jumps are levels.
+
+- A rise of 250 W or more starts a run. A fall ends the run that fits it best. If it fits none and is smaller than the last run, that device goes on with less: a new step.
+- The values between two levels tell the moment of the change. So the length of a run is more exact than the grid.
+- A short run at the moment when a plug changes is the plug that reports late. It does not count.
+- The phase needs 40 % of the watts on one phase, and 1.4 times as much as on the next.
+
+**Patterns** (`core/patterns.py`). Runs with the same steps (7 % of the watts), a similar length and the same phase are one pattern. It needs 4 runs on 2 days.
+
+- A device that switches on and off in turns, like a hob, never shares a pattern with one that runs once. Without this, a kettle and a hob zone of 2 kW were the same.
+- A run without a phase joins the nearest pattern. It cannot connect two phases.
+- A coffee machine that is still warm leaves out its first step. Such runs count for the same device if at least a third of them come within an hour after a full run.
+
+**Suggestions** (`core/catalogue.py`). A list of 25 kinds of devices with ranges that were written by hand. Two hints count extra: runs of 30, 60, 90 seconds point to a timer, and a first step with more watts to something that heats up. These two were added after a test with one microwave and one coffee machine, so they are not proven for others.
+
+**What is kept.** The recorder deletes the readings after some days, so the runs are kept for 60 days. With other sensors or a new plug, all runs are found again from what the recorder still has.
+
+**How good it is.** Replayed with 13 days of the house, with plugs that were hidden from the method:
+
+- All 203 runs of a dishwasher and a washing machine were seen. For the dishwasher, start, end and energy were right for 93 % of its energy. For the washing machine, for 67 %, mostly because the house showed more than its plug did.
+- The patterns of the dishwasher from the first week found 86 of its 89 runs in the second week, with 2 false ones. The energy was 7.83 instead of 7.88 kWh.
+- The pattern of the washing machine found 19 of 30 runs, without a false one, but only half of the energy.
+- A dryer with 336 W was not found. Loads without clear jumps stay unmapped.
+- A coffee machine that was shown three times was found with both steps on four earlier days, and in the morning of the same day. Nobody confirmed these times.
+- Six uses of a microwave and a coffee machine, at known times, were all found with the right phase.
+
+**Not proven.** Patterns of cooking with several zones at once are not reliable. For this reason, the energy of a named load is not a part of the ledger. It becomes one when at least 8 of 10 uses with known times are found, with one false run a day at most.
+
+**Not used.** Comparing the whole curve or its Fourier transform was no better than the steps, in a test with 341 uses of 40 appliances. A reading every 5 seconds has too little detail for it.
+
 ## Limits
 
 - A test is a snapshot. A new device makes it out of date.
@@ -101,9 +135,9 @@ This was tested with a pretended inverter and with a scan of the registers of a 
 
 ## Next
 
-Nothing is planned until the survey is done. Two ideas were dropped after a look at the data:
+- Learn a device from uses that somebody shows: "I am using the coffee machine now".
+- Give a named load its own line in the ledger, after the proof above.
 
-- **Recognition of hob, oven and kettle** from the phases. Only 16 % of the energy of large loads was used while the currents showed the house, and not the panels or the battery.
-- **Links to what Home Assistant knows**, for example the state of a television. The best one explained 0.16 kWh a day.
+One idea was dropped after a look at the data: links to what Home Assistant knows, for example the state of a television. The best one explained 0.16 kWh a day.
 
-Worth a look later: one line for all short large loads (about 2.5 kWh a day), and a hint when the always-on load changes for some nights.
+Worth a look later: a hint when the always-on load changes for some nights.
