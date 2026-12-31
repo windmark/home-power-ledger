@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.3.0] - 2026-12-31
+
 ### Added
 
 - The survey goes on after a crash or on another evening, with the same file. It keeps all values of the inverter, notes and the RCD of each circuit.
