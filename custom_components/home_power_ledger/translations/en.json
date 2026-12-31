@@ -57,6 +57,13 @@
   "options": {
     "step": {
       "init": {
+        "title": "Home Power Ledger",
+        "menu_options": {
+          "settings": "Settings",
+          "survey": "Import a survey"
+        }
+      },
+      "settings": {
         "title": "Your house",
         "data": {
           "house_energy": "Energy meter of the whole house",
@@ -101,11 +108,30 @@
             }
           }
         }
+      },
+      "survey": {
+        "title": "Import a survey",
+        "description": "For tests that you recorded with a laptop while Home Assistant was off.",
+        "data": {
+          "file": "The file from the laptop"
+        },
+        "data_description": {
+          "file": "Its name starts with “survey” and ends with “.jsonl”."
+        }
+      },
+      "tests": {
+        "title": "What was found",
+        "description": "Without a result: {without_result}\n\nA circuit that has the same name already gets the new result. If there are metered plugs on a circuit, open it afterwards and select them.",
+        "data": {
+          "tests": "Circuits to save"
+        }
       }
     },
     "error": {
       "no_statistics": "This sensor has no long-term statistics as an energy total.",
-      "three_phases": "Select three different sensors for the phases, or none."
+      "three_phases": "Select three different sensors for the phases, or none.",
+      "not_a_survey": "This file is not a survey of Home Power Ledger.",
+      "no_results": "No test in this file has a result."
     }
   },
   "config_subentries": {

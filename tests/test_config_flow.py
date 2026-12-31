@@ -66,6 +66,9 @@ async def test_wrong_settings(home, change, errors):
     entry = await set_up(home)
     flows = home.config_entries.options
     result = await flows.async_init(entry.entry_id)
+    result = await flows.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
     result = await flows.async_configure(result["flow_id"], OPTIONS | change)
     assert result["errors"] == errors
 
@@ -83,6 +86,9 @@ async def test_new_settings_are_used_at_once(home):
     entry = await set_up(home)
     flows = home.config_entries.options
     result = await flows.async_init(entry.entry_id)
+    result = await flows.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
     result = await flows.async_configure(
         result["flow_id"], OPTIONS | {"advanced": {"days": 5, "hold": 120}}
     )

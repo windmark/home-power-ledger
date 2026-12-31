@@ -49,10 +49,10 @@ def test_every_sensor_and_action_has_an_icon():
 
 def test_the_setup_and_the_settings_have_the_same_texts():
     setup = TEXTS["config"]["step"]["user"]
-    settings = TEXTS["options"]["step"]["init"]
+    settings = TEXTS["options"]["step"]["settings"]
     for key in ("data", "data_description", "sections"):
         assert setup[key] == settings[key]
-    assert TEXTS["config"]["error"] == TEXTS["options"]["error"]
+    assert TEXTS["config"]["error"].items() <= TEXTS["options"]["error"].items()
 
 
 def test_every_problem_of_a_test_has_a_text():
