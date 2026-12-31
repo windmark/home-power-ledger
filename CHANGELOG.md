@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - Large loads without a plug: the integration finds runs that look alike, suggests what they could be, and lets you name them.
