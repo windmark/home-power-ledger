@@ -69,6 +69,9 @@ jobs:
       # One worker per core; pyproject keeps each test file on one worker.
       - name: Run unit tests
         run: python -m pytest -n auto --durations=10 --cov --cov-report=term-missing
+      # A laptop can have an older Python than Home Assistant.
+      - name: Run the script for the laptop
+        run: uv run --no-project --python 3.12 python -I -S scripts/record_survey.py --help
 
   validate-hacs:
     name: Validate HACS
