@@ -72,4 +72,10 @@ In `tests/`:
 
 ## Releases
 
-Each merge to `main` that changes `custom_components/` releases the next minor version after CI passes. For a patch or major release, set `version` in `manifest.json` in the pull request.
+`main` is protected, so a release is prepared in a pull request:
+
+1. For a minor version, do nothing here. For a patch or major version, set `version` in `manifest.json`.
+2. Run `git fetch --tags`, because the script needs all released versions. Then run `node scripts/release.mjs`. It sets the version and moves the notes in `CHANGELOG.md` below it.
+3. Commit both files. `RELEASE_NOTES.md` is not committed.
+
+After the merge and the checks, CI tags this version and publishes it. A merge that changes `custom_components/` without these steps cannot be released.
