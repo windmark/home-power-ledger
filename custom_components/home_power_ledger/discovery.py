@@ -100,12 +100,16 @@ def _find_phases(
 ) -> list[str]:
     """Three sensors with the same name but for the phase.
 
-    Those on the device of the house sensor come first, then those with the sum
-    that is nearest to what the house or the grid shows now."""
+    Only the integration that has the house sensor counts. Another one can measure
+    at other times, or in the cloud. Those on the device of the house sensor come
+    first, then those with the sum that is nearest to what the house or the grid shows
+    now."""
     registry = er.async_get(hass)
     house = registry.async_get(beside) if beside else None
     groups: dict[tuple[str | None, str], dict[int, State]] = defaultdict(dict)
     for state, entry in _sensors(hass, device_class):
+        if house and (not entry or entry.platform != house.platform):
+            continue
         name = _name(entry, state)
         if match := PHASE.search(name):
             key = (entry.device_id if entry else None, PHASE.sub("*", name))

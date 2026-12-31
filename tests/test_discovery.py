@@ -16,14 +16,14 @@ UNITS = {"energy": "kWh", "power": "W", "current": "A", "voltage": "V"}
 @pytest.fixture
 def add(home):
     """Adds sensors of a device, as an integration does."""
-    entry = MockConfigEntry(domain="test")
-    entry.add_to_hass(home)
 
-    def add_device(device, *sensors, measured=True):
+    def add_device(device, *sensors, measured=True, platform="test"):
+        entry = MockConfigEntry(domain=platform)
+        entry.add_to_hass(home)
         device_id = (
             dr.async_get(home)
             .async_get_or_create(
-                config_entry_id=entry.entry_id, identifiers={("test", device)}
+                config_entry_id=entry.entry_id, identifiers={(platform, device)}
             )
             .id
         )
@@ -31,7 +31,7 @@ def add(home):
         for name, device_class, state in sensors:
             entity = er.async_get(home).async_get_or_create(
                 "sensor",
-                "test",
+                platform,
                 f"{device} {name}",
                 suggested_object_id=f"{device} {name}",
                 device_id=device_id,
@@ -111,6 +111,19 @@ async def test_picks_the_phases_that_add_up(home, add):
     add("A heat pump", *phases("Phase {} power", "power", 900, 900, 900))
     right = add("Meter", *phases("Power L{}", "power", 40, 180, 175))
     assert (await suggest(home))["phase_power"] == right
+
+
+async def test_does_not_mix_two_integrations(home, add):
+    """The same inverter, once by Modbus and once in the cloud."""
+    _, *current = add(
+        "Inverter",
+        ("House Power", "power", "400"),
+        *phases("Current L{}", "current", 1, 2, 3),
+    )
+    add("Cloud", *phases("L{} power", "power", 40, 180, 180), platform="cloud")
+    found = await suggest(home)
+    assert found["phase_current"] == current
+    assert "phase_power" not in found
 
 
 async def test_phases_by_letter(home, add):

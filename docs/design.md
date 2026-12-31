@@ -36,6 +36,13 @@ The power sensor of the house decides, not its energy counter. In the test data,
 
 **Phases.** The sensors measure the connection to the grid. While panels or a battery feed the house, they do not show what the house draws. So a day counts only if the three phases add up to the power of the house, to 25 W or 10 %.
 
+Over Modbus, a PowerOcean Plus gives the voltage and the current of each phase, but not the power. A scan of its registers found no other value that could be it. Two ways to calculate the power were compared with the values of the cloud, at night and without panels or battery:
+
+- Voltage times current was typically 65 to 90 W too high on each phase, mostly because of the reactive power.
+- The power of the house, divided in proportion to the current, was typically 10 to 30 W off for each phase. One in ten values was off by 40 to 60 W or more.
+
+The always-on load of a phase is only 40 to 180 W, so neither is used. The setup does not suggest sensors of a second integration for the phases. Without power per phase, a test still tells the phase, because it needs only the current.
+
 **Tests.** The always-on load of the devices on a circuit is taken off its result. A device with a tested circuit under **Part of** does not count, because the circuit has it already.
 
 ## Method: a test

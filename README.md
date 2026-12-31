@@ -24,7 +24,7 @@ It never spreads the unmapped part over known devices. What is not explained sta
 
 Optional:
 
-- Power of each phase, to see which phase has the always-on load.
+- Power of each phase, to see which phase has the always-on load. An EcoFlow PowerOcean does not give it over Modbus.
 - Current of each phase, to see which phase a tested circuit is on.
 - Smart plugs in the Energy dashboard.
 
@@ -47,7 +47,7 @@ Or go to **Settings → Devices & services → Add integration** and select **Ho
 The form is filled in as far as the sensors can be found. Check them:
 
 - **House.** Taken from the Energy dashboard, or else found by name.
-- **Phases.** Three sensors that differ only in the phase. If there are several sets, it takes the one that fits the house.
+- **Phases.** Three sensors that differ only in the phase. Only those of the integration that measures the house are taken, so that nothing comes from a second source. You can select others.
 - **Metered devices.** All devices of the Energy dashboard. One that you add there later counts too. You can add others, or leave some out.
 - **Calculation.** How many days count (14), and how long each step of a test lasts (90 seconds).
 
