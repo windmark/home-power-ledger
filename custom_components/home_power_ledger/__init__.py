@@ -11,8 +11,10 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_HOUSE_POWER, DOMAIN
 from .coordinator import LedgerConfigEntry, LedgerCoordinator
-from .run_history import RunHistory, run_store
+from .panel import async_add_panel, async_setup_files
+from .run_history import RunHistory, device_store, run_store
 from .services import async_setup_services
+from .websocket import async_setup_websocket
 
 PLATFORMS = (Platform.SENSOR,)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -20,6 +22,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     async_setup_services(hass)
+    async_setup_websocket(hass)
+    await async_setup_files(hass)
     return True
 
 
@@ -38,6 +42,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> bo
 
         # The units of the sensors are known when their integrations have started.
         entry.async_on_unload(async_at_started(hass, find_runs))
+        await async_add_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     # When the statistics of the last hour of the day are there.
     entry.async_on_unload(
@@ -59,3 +64,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> b
 
 async def async_remove_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> None:
     await run_store(hass, entry).async_remove()
+    await device_store(hass, entry).async_remove()

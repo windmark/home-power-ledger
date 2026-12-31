@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.energy.data import async_get_manager
@@ -15,7 +16,10 @@ from homeassistant.components.recorder.models import (
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import get_instance, session_scope
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_component,
+)
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
@@ -42,13 +46,32 @@ OPTIONS = {
 
 
 @pytest.fixture
+def panels():
+    """The pages in the sidebar. The real frontend is large, and not installed."""
+    found: dict = {}
+
+    async def add(_hass, path, element, **details):
+        found[path] = {"element": element, **details}
+
+    where = "custom_components.home_power_ledger.panel."
+    with (
+        patch(where + "async_register_panel", add),
+        patch(where + "async_remove_panel", lambda _hass, path: found.pop(path)),
+    ):
+        yield found
+
+
+@pytest.fixture
 async def home(
     recorder_mock,  # noqa: ARG001 - must be set up before hass
     enable_custom_integrations,  # noqa: ARG001
+    panels,  # noqa: ARG001
     hass,
     freezer,
 ):
     """A home in Augsburg on New Year's Eve."""
+    for page in ("frontend", "panel_custom"):
+        mock_component(hass, page)
     await hass.config.async_set_time_zone("Europe/Berlin")
     freezer.move_to(NOW)
     yield hass

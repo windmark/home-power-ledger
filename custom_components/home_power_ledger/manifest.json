@@ -10,7 +10,11 @@
   "config_flow": true,
   "dependencies": [
     "file_upload",
-    "recorder"
+    "frontend",
+    "http",
+    "panel_custom",
+    "recorder",
+    "websocket_api"
   ],
   "documentation": "https://github.com/windmark/home-power-ledger",
   "integration_type": "service",

@@ -12,7 +12,7 @@ house = measured by plugs + found by tests + unmapped
 
 - **How much is unmapped?** Each day, and as a share of everything.
 - **What is always on?** For the house and for each phase, so you know where to look.
-- **What are the large loads?** It finds what comes back again and again, such as a kettle or an oven, and suggests what it could be.
+- **What are the large loads?** It finds what comes back again and again, such as a kettle or an oven, and asks if it is yours.
 - **What does this circuit draw?** Switch it off and on again, and the integration measures it. It needs no extra hardware.
 
 It never spreads the unmapped part over known devices. What is not explained stays visible.
@@ -76,17 +76,20 @@ To see what is behind a circuit, start with the largest one. Test its devices on
 > [!WARNING]
 > Use only the normal switches of the breakers. Do not open the cabinet, and leave the main switch and the breakers of the inverter alone. Shut down computers first, and do not switch off anything that somebody depends on.
 
-### Name large loads
+### Find your devices
 
-The integration looks for loads of 250 W and more that no plug measures. Runs that look alike are one pattern, for example "1.6 kW, then 1.0 kW on L3 for 4 min". It needs the power of the house. The first time, it reads the last 14 days, which can take a few minutes. After that, it keeps the runs for 60 days.
+**Power Ledger** in the sidebar looks for the kettle, the oven and other devices of 250 W and more that no plug measures. It needs the power of the house. The first time, it reads the last 14 days, which can take a few minutes. After that, it keeps the runs for 60 days.
 
-Open the integration and select **Name a large load**. You see the patterns with the most energy first, each with up to three guesses. Pick one that you recognize, and select or type a name.
+1. **What do you have at home?** Tap what you own, and type what is not in the list. Devices with a plug are not offered.
+2. **Is this your kettle?** For each device with a likely match, you see how often it runs, the last times as dots on the days, and the power of each use. Answer yes, no or later.
+3. **I am using it now.** For everything else: open the page, use the device, and tap the run when it appears. This also works for devices that you keep in a cupboard, and for those that are in no list.
 
-- The guesses come from a list of common devices. They are often wrong, so think of habits: what do you use for 30 seconds, mostly in the morning?
-- Do not know it? Close it. Nothing is lost.
-- One device can have several patterns. Give them the same name.
-- After a test in the kitchen, the new runs are there about two minutes later.
-- The names do not change the ledger yet. The energy of a named load is still a part of "unmapped", until it is proven that its runs are found reliably.
+Good to know:
+
+- Each device exists once, so there is only one kettle. A hob can have several matches, one for each zone.
+- The phase is a hint. A kettle that was confirmed on L3 is not suggested on L1, but a hair dryer can change its socket.
+- Two or three uses make a device more certain. It works best while nothing else large is running.
+- The answers do not change the ledger yet. The energy of a found device is an estimate, and still a part of "unmapped".
 
 A device with a plug is taken off with its power sensor. If a plug measures only energy, its device can show up here too.
 
@@ -134,7 +137,7 @@ They change once a day, at 00:30, from the last 14 full days.
 - **Unmapped share:** the same, in % of what the house uses.
 - **Always on without a plug:** what runs all the time and has no plug, in W.
 - **Always on and unexplained:** what the tests leave of it. Its attributes list the circuits, the largest first. It does not reach 0, because the inverter needs some power too.
-- **Large loads to name:** how many patterns of large loads have no name yet and use at least 0.05 kWh a day. Its attributes list them, and tell how much all large loads use.
+- **Questions about devices:** how many questions the page has for you. Its attributes tell for which devices, and how much all large loads use.
 - **Always on L1, L2 and L3:** what each phase draws all the time, with the plugs.
 - **One sensor for each test:** what it drew. Its attributes have the error, the phase, the time, your notes and what is not found yet.
 - **Status:** ready, still collecting days, or a warning that the tests add up to more than is always on.

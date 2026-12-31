@@ -49,7 +49,6 @@ from .const import (
     CONF_PHASE_CURRENT,
     CONF_PHASE_POWER,
     CONF_PHASES,
-    CONF_SHAPES,
     CONF_TESTED,
     CONF_WATTS,
     DEFAULT_DAYS,
@@ -57,27 +56,17 @@ from .const import (
     DOMAIN,
     PHASES,
     SUBENTRY_CIRCUIT,
-    SUBENTRY_PATTERN,
 )
 from .coordinator import LedgerCoordinator, circuits, hold_seconds
 from .core.ledger import MIN_DAYS, TOO_MUCH_W
-from .core.patterns import Pattern, hours
 from .core.survey import Survey, SurveyError, Tested, read_survey
 from .core.switching import Problem, Result, shortest_wait
 from .discovery import suggest
-from .run_history import (
-    LAST_RUNS,
-    RunHistory,
-    named_patterns,
-    shapes_as_dicts,
-    summary,
-)
 
 OFF = "switched_off"
 ON = "switched_on"
 FILE = "file"
 TESTS = "tests"
-PATTERN = "pattern"
 
 
 def _sensors(device_class: str, multiple: bool = False) -> sel.EntitySelector:
@@ -199,7 +188,7 @@ class HomePowerLedgerConfigFlow(ConfigFlow, domain=DOMAIN):
         cls,
         config_entry: ConfigEntry,  # noqa: ARG003
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_CIRCUIT: CircuitFlow, SUBENTRY_PATTERN: PatternFlow}
+        return {SUBENTRY_CIRCUIT: CircuitFlow}
 
 
 def _in_sections(found: Mapping[str, Any]) -> dict[str, Any]:
@@ -702,142 +691,4 @@ class CircuitFlow(ConfigSubentryFlow):
             self._get_reconfigure_subentry(),
             title=title,
             data=circuit,
-        )
-
-
-class PatternFlow(ConfigSubentryFlow):
-    """Pick a pattern of large loads, and say what it is."""
-
-    def __init__(self) -> None:
-        self._found: list[Pattern] = []
-        self._pattern: Pattern | None = None
-
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        entry = self._get_entry()
-        if entry.state is not ConfigEntryState.LOADED:
-            return self.async_abort(reason="not_loaded")
-        runs: RunHistory | None = entry.runtime_data.runs
-        if not runs:
-            return self.async_abort(reason="no_power_sensor")
-        if user_input is not None:
-            self._pattern = self._found[int(user_input[PATTERN])]
-            return await self.async_step_name()
-        if runs.data is None:
-            return self.async_abort(reason="not_ready")
-        # So that what ran just now is there too.
-        await runs.async_refresh()
-        self._found = [p for p in runs.data or [] if not p.known]
-        if not self._found:
-            return self.async_abort(reason="no_patterns")
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(PATTERN): sel.SelectSelector(
-                        sel.SelectSelectorConfig(
-                            options=[
-                                sel.SelectOptionDict(
-                                    value=str(i), label=self._label(runs, p)
-                                )
-                                for i, p in enumerate(self._found)
-                            ],
-                            mode=sel.SelectSelectorMode.LIST,
-                        )
-                    )
-                }
-            ),
-            description_placeholders={"days": f"{runs.days:.0f}"},
-        )
-
-    @staticmethod
-    def _label(runs: RunHistory, pattern: Pattern) -> str:
-        kinds = [s.kind for s in runs.suggestions(pattern)]
-        maybe = f" – {', '.join(kinds)}?" if kinds else ""
-        return f"{summary(pattern)}, {len(pattern.runs)} times{maybe}"
-
-    async def async_step_name(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        assert self._pattern
-        pattern = self._pattern
-        entry = self._get_entry()
-        if user_input is not None:
-            return self._save(user_input[CONF_NAME].strip(), pattern)
-        runs: RunHistory = entry.runtime_data.runs
-        found = runs.suggestions(pattern)
-        names = list(
-            dict.fromkeys(
-                [s.kind for s in found] + [n.title for n in named_patterns(entry)]
-            )
-        )
-        zone = dt_util.get_default_time_zone()
-        often = sorted(hours(pattern, zone).items(), key=lambda x: x[1], reverse=True)[
-            :3
-        ]
-        return self.async_show_form(
-            step_id="name",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_NAME): sel.SelectSelector(
-                        sel.SelectSelectorConfig(
-                            options=names,
-                            custom_value=True,
-                            mode=sel.SelectSelectorMode.DROPDOWN,
-                        )
-                    )
-                }
-            ),
-            description_placeholders={
-                "summary": summary(pattern),
-                "runs": str(len(pattern.runs)),
-                "energy": f"{runs.per_day(pattern.runs):.2f}",
-                "hours": ", ".join(f"{h}:00–{h + 1}:00" for h, _ in sorted(often)),
-                "last": ", ".join(
-                    f"{datetime.fromtimestamp(r.start, zone):%d.%m. %H:%M}"
-                    for r in pattern.runs[-LAST_RUNS:]
-                ),
-                "suggestions": "\n".join(
-                    f"- **{s.kind}**"
-                    + (f" (does not fit: {', '.join(s.doubts)})" if s.doubts else "")
-                    for s in found
-                )
-                or "–",
-            },
-        )
-
-    def _save(self, name: str, pattern: Pattern) -> SubentryFlowResult:
-        entry = self._get_entry()
-        shapes = shapes_as_dicts(pattern.shapes)
-        same = next((n for n in named_patterns(entry) if n.title == name), None)
-        if not same:
-            return self.async_create_entry(
-                title=name, data={CONF_SHAPES: shapes, CONF_PHASE: pattern.phase}
-            )
-        # One device can have several patterns.
-        phase = same.data[CONF_PHASE]
-        self.hass.config_entries.async_update_subentry(
-            entry,
-            same,
-            data={
-                CONF_SHAPES: [*same.data[CONF_SHAPES], *shapes],
-                CONF_PHASE: phase if phase == pattern.phase else None,
-            },
-        )
-        return self.async_abort(reason="added")
-
-    async def async_step_reconfigure(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        named = self._get_reconfigure_subentry()
-        if user_input is not None:
-            return self.async_update_and_abort(
-                self._get_entry(), named, title=user_input[CONF_NAME]
-            )
-        return self.async_show_form(
-            step_id="reconfigure",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_NAME, default=named.title): sel.TextSelector()}
-            ),
         )

@@ -113,10 +113,11 @@ def test_suggestions(seen, kind):
     assert suggest(seen)[0].kind == kind
 
 
-def test_a_device_with_a_plug_moves_down():
+def test_a_device_with_a_plug_is_no_suggestion():
     assert "Washing machine" in [s.kind for s in suggest(OVEN_LOOK)]
     found = suggest(OVEN_LOOK, ["The washing machine plug", "Dishwasher"])
     assert found[0].kind == "Oven"
+    assert "Washing machine" not in [s.kind for s in found]
 
 
 def test_nothing_fits():

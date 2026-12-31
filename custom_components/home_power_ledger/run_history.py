@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
-from math import nan
+from math import ceil, isnan, nan
+from statistics import fmean
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import state_changes_during_period
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfPower
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
@@ -21,16 +23,14 @@ from homeassistant.util.unit_conversion import PowerConverter
 
 from .const import (
     CONF_HOUSE_POWER,
-    CONF_PHASE,
     CONF_PHASE_CURRENT,
-    CONF_SHAPES,
     DOMAIN,
-    SUBENTRY_PATTERN,
 )
 from .coordinator import LedgerConfigEntry, LedgerCoordinator, by_phase
 from .core.catalogue import Suggestion, suggest
-from .core.patterns import Known, Pattern, Shape, find_patterns, hours, look
-from .core.runs import LONGEST, Run, Step, find_runs
+from .core.devices import Device, Refused, each_use, questions
+from .core.patterns import Pattern, Shape, find_patterns, hours, look, watts_of
+from .core.runs import GRID, LONGEST, Run, Step, find_runs, without_plugs
 from .core.switching import Samples
 from .discovery import power_sensors
 
@@ -44,8 +44,11 @@ SETTLED = timedelta(minutes=2)
 PART = timedelta(days=1)
 # A higher number finds all runs again, for a better method.
 METHOD = 3
-# Less is not worth a question.
-ASK_FROM_KWH = 0.05
+# How long "not sure" lasts
+LATER = timedelta(days=3)
+# Curves that are kept of each device, because the recorder deletes the readings
+CURVES = 3
+CURVE_POINTS = 200
 LAST_RUNS = 5
 
 
@@ -53,16 +56,8 @@ def run_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
     return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
 
 
-def named_patterns(entry: ConfigEntry) -> list[ConfigSubentry]:
-    return [s for s in entry.subentries.values() if s.subentry_type == SUBENTRY_PATTERN]
-
-
-def _known(named: ConfigSubentry) -> Known:
-    shapes = tuple(
-        Shape(tuple(s["watts"]), s["seconds"], s["cycles"])
-        for s in named.data[CONF_SHAPES]
-    )
-    return Known(named.subentry_id, shapes, named.data[CONF_PHASE])
+def device_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.devices")
 
 
 def shapes_as_dicts(shapes: Collection[Shape]) -> list[dict[str, Any]]:
@@ -91,6 +86,11 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} runs")
         self._ledger = ledger
         self._store = run_store(hass, entry)
+        self._device_store = device_store(hass, entry)
+        self.devices: dict[str, Device] = {}
+        # Of each device: the start of a run, and its curve
+        self._curves: dict[str, dict[str, dict[str, Any]]] = {}
+        self._live: list[Run] = []
         self._busy = asyncio.Lock()
         self.runs: list[Run] = []
         # The time that was looked at
@@ -98,6 +98,10 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         self.until: datetime | None = None
         # Metered devices whose runs cannot be taken off
         self.without_power: list[str] = []
+
+    @property
+    def metered_names(self) -> tuple[str, ...]:
+        return tuple(self._ledger.devices.values())
 
     @property
     def days(self) -> float:
@@ -111,16 +115,12 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
             return await self._update()
 
     async def _update(self) -> list[Pattern]:
-        entry = self.config_entry
-        plugs = await power_sensors(self.hass, tuple(self._ledger.devices))
-        self.without_power = [energy for energy, power in plugs.items() if not power]
-        house = entry.options[CONF_HOUSE_POWER]
-        currents = by_phase(entry, CONF_PHASE_CURRENT)
-        measured = sorted({p for p in plugs.values() if p and p != house})
+        house, measured, currents = await self._sensors()
         # With other sensors, there are other runs.
         sources = [METHOD, house, *measured, *currents.values()]
         if self.until is None:
             self._restore(await self._store.async_load(), sources)
+            self._restore_devices(await self._device_store.async_load())
 
         now = dt_util.utcnow()
         start = max(self.until or now - LOOK_BACK, now - KEEP)
@@ -132,10 +132,21 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         self.since = max(self.since, oldest) if self.since else None
         self.runs = [r for r in self.runs if r.start >= oldest.timestamp()]
         await self._store.async_save(self._stored(sources))
+        return await self._patterns()
+
+    async def _sensors(self) -> tuple[str, list[str], dict[str, str]]:
+        """The house, the plugs and the currents."""
+        plugs = await power_sensors(self.hass, tuple(self._ledger.devices))
+        self.without_power = [energy for energy, power in plugs.items() if not power]
+        house = self.config_entry.options[CONF_HOUSE_POWER]
+        measured = sorted({p for p in plugs.values() if p and p != house})
+        return house, measured, by_phase(self.config_entry, CONF_PHASE_CURRENT)
+
+    async def _patterns(self) -> list[Pattern]:
         return await self.hass.async_add_executor_job(
             find_patterns,
-            self.runs,
-            [_known(n) for n in named_patterns(entry)],
+            tuple(self.runs),
+            [known for d in self.devices.values() if (known := d.known)],
             dt_util.get_default_time_zone(),
         )
 
@@ -149,19 +160,7 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
     ) -> None:
         """The runs that ended in this time. They can have started before."""
         first = start - timedelta(seconds=LONGEST)
-
-        def read(entity_id: str) -> Samples:
-            return self._samples(entity_id, first, end)
-
-        def read_all() -> tuple[Samples, list[Samples], dict[str, Samples]]:
-            return (
-                read(house),
-                [read(p) for p in plugs],
-                {name: read(e) for name, e in currents.items()},
-            )
-
-        recorder = get_instance(self.hass)
-        power, metered, amps = await recorder.async_add_executor_job(read_all)
+        power, metered, amps = await self._read(house, plugs, currents, first, end)
         self.until = end - SETTLED
         if not power:
             return
@@ -176,6 +175,26 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
             for r in found
             if start.timestamp() < r.start + r.seconds <= self.until.timestamp()
         ]
+
+    async def _read(
+        self,
+        house: str,
+        plugs: Collection[str],
+        currents: Mapping[str, str],
+        start: datetime,
+        end: datetime,
+    ) -> tuple[Samples, list[Samples], dict[str, Samples]]:
+        def read(entity_id: str) -> Samples:
+            return self._samples(entity_id, start, end)
+
+        def read_all() -> tuple[Samples, list[Samples], dict[str, Samples]]:
+            return (
+                read(house),
+                [read(p) for p in plugs],
+                {name: read(e) for name, e in currents.items()},
+            )
+
+        return await get_instance(self.hass).async_add_executor_job(read_all)
 
     def _samples(self, entity_id: str, start: datetime, end: datetime) -> Samples:
         """A gap is NaN, as other devices can have runs on both sides of it."""
@@ -227,17 +246,154 @@ class RunHistory(DataUpdateCoordinator[list[Pattern] | None]):
         """kWh"""
         return sum(r.kwh for r in runs) / max(self.days, 1.0)
 
-    def to_name(self) -> list[Pattern]:
-        """What has no name and uses enough to ask."""
-        return [
-            p
-            for p in self.data or []
-            if not p.known and self.per_day(p.runs) >= ASK_FROM_KWH
-        ]
+    def questions(self) -> dict[str, Pattern]:
+        """What to ask, by the name of the device."""
+        return questions(
+            self.devices.values(),
+            self.data or [],
+            max(self.days, 1.0),
+            dt_util.utcnow().timestamp(),
+        )
+
+    async def async_own(self, names: Collection[str]) -> None:
+        """All devices that somebody has. The others are forgotten."""
+        self.devices = {n: self.devices.get(n) or Device(n) for n in names}
+        self._curves = {n: c for n, c in self._curves.items() if n in self.devices}
+        await self._changed()
+
+    async def async_answer(self, name: str, start: float, answer: str) -> bool:
+        """start: of any run of the pattern, to be sure that it is still the same."""
+        device, pattern = self.devices.get(name), self.questions().get(name)
+        if not device or not pattern or start not in {r.start for r in pattern.runs}:
+            return False
+        if answer == "yes":
+            phases = {*device.phases, *([pattern.phase] if pattern.phase else [])}
+            device = replace(
+                device,
+                shapes=(*device.shapes, *pattern.shapes),
+                phases=tuple(sorted(phases)),
+            )
+            for begin, seconds in each_use(pattern)[-CURVES:]:
+                await self._keep_curve(name, begin, seconds)
+        elif answer == "no":
+            refused = Refused(pattern.shapes[0], pattern.phase)
+            device = replace(device, refused=(*device.refused, refused))
+        else:
+            later = dt_util.utcnow() + LATER
+            device = replace(device, later=later.timestamp())
+        self.devices[name] = device
+        await self._changed()
+        return True
+
+    async def async_learn(self, name: str, start: float) -> bool:
+        """Somebody has just used it."""
+        run = next((r for r in self._live if abs(r.start - start) < GRID), None)
+        if not run or not (device := self.devices.get(name)):
+            return False
+        phases = {*device.phases, *([run.phase] if run.phase else [])}
+        shape = Shape(watts_of(run), run.seconds, None)
+        self.devices[name] = replace(
+            device, shapes=(*device.shapes, shape), phases=tuple(sorted(phases))
+        )
+        await self._keep_curve(name, run.start, run.seconds)
+        await self._changed()
+        return True
+
+    async def _changed(self) -> None:
+        await self._device_store.async_save(self._stored_devices())
+        if self.data is not None:
+            self.async_set_updated_data(await self._patterns())
+
+    async def async_live(self, since: datetime) -> tuple[dict[str, Any], list[Run]]:
+        """The power until now, and the runs that started after this time."""
+        end = dt_util.utcnow()
+        house, plugs, currents = await self._sensors()
+        first = since - timedelta(minutes=20)
+        power, metered, amps = await self._read(house, plugs, currents, first, end)
+        begin, stop = first.timestamp(), end.timestamp()
+
+        def find() -> tuple[list[float], list[Run]]:
+            rest, _ = without_plugs(power, metered, begin, stop)
+            return rest, find_runs(power, metered, amps, begin, stop)
+
+        rest, found = await self.hass.async_add_executor_job(find)
+        self._live = [r for r in found if r.start >= since.timestamp()]
+        shown = max(0, len(rest) - 10 * 60 // GRID)
+        return _curve(begin + shown * GRID, rest[shown:]), self._live
+
+    async def async_curve(self, start: float, seconds: float) -> dict[str, Any] | None:
+        """The power around a use, from the recorder or from what was kept."""
+        around = max(60.0, seconds / 4)
+        begin, stop = start - around, start + seconds + around
+        house, plugs, _ = await self._sensors()
+        power, metered, _ = await self._read(
+            house,
+            plugs,
+            {},
+            dt_util.utc_from_timestamp(begin),
+            dt_util.utc_from_timestamp(stop),
+        )
+        # The recorder gives the state at the start too, so one is not a history.
+        if len(power) > 1:
+            rest, _ = await self.hass.async_add_executor_job(
+                without_plugs, power, metered, begin, stop
+            )
+            return _curve(begin, rest)
+        return next(
+            (c[key] for c in self._curves.values() if (key := f"{start:.0f}") in c),
+            None,
+        )
+
+    async def _keep_curve(self, name: str, start: float, seconds: float) -> None:
+        if curve := await self.async_curve(start, seconds):
+            kept = {**self._curves.get(name, {}), f"{start:.0f}": curve}
+            self._curves[name] = dict(sorted(kept.items())[-CURVES:])
+
+    def _restore_devices(self, stored: dict[str, Any] | None) -> None:
+        for found in (stored or {}).get("devices", []):
+            self.devices[found["name"]] = Device(
+                found["name"],
+                tuple(_shape(s) for s in found["shapes"]),
+                tuple(found["phases"]),
+                tuple(Refused(_shape(r), r["phase"]) for r in found["refused"]),
+                found["later"],
+            )
+            self._curves[found["name"]] = found["curves"]
+
+    def _stored_devices(self) -> dict[str, Any]:
+        return {
+            "devices": [
+                {
+                    "name": d.name,
+                    "shapes": shapes_as_dicts(d.shapes),
+                    "phases": list(d.phases),
+                    "refused": [
+                        {**shapes_as_dicts([r.shape])[0], "phase": r.phase}
+                        for r in d.refused
+                    ],
+                    "later": d.later,
+                    "curves": self._curves.get(d.name, {}),
+                }
+                for d in self.devices.values()
+            ]
+        }
 
     def suggestions(self, pattern: Pattern) -> list[Suggestion]:
-        names = self._ledger.devices.values()
-        return suggest(look(pattern, max(self.days, 1.0)), tuple(names))
+        return suggest(look(pattern, max(self.days, 1.0)), self.metered_names)
+
+
+def _shape(stored: Mapping[str, Any]) -> Shape:
+    return Shape(tuple(stored["watts"]), stored["seconds"], stored["cycles"])
+
+
+def _curve(start: float, values: Sequence[float]) -> dict[str, Any]:
+    """Few enough points for a small graph. A gap is None."""
+    size = max(1, ceil(len(values) / CURVE_POINTS))
+    points = []
+    for i in range(0, len(values), size):
+        known = [v for v in values[i : i + size] if not isnan(v)]
+        points.append(round(fmean(known)) if known else None)
+    return {"start": round(start, 1), "step": GRID * size, "watts": points}
 
 
 def _length(seconds: float) -> str:
@@ -272,7 +428,10 @@ HOW_TO_READ = (
     "A second shape can be the same device while it is still warm. 'suggestions' come "
     "from a catalogue of common devices and are guesses, the best first. Phases can "
     "be missing. Overlapping devices can give wrong runs. The energy is an estimate "
-    "and is still part of 'unmapped'. Ask about habits, not about single times. A run "
+    "and is still part of 'unmapped'. 'device' is what the user confirmed, and "
+    "'asked_about' the device that the page asks about. 'devices' is all that the "
+    "user owns, without those that have a plug. Each exists once. Ask about habits, "
+    "not about single times. A run "
     "is written as: start, phase, watts/seconds of each step."
 )
 
@@ -281,13 +440,14 @@ def patterns_report(history: RunHistory, with_runs: bool = False) -> dict[str, A
     """The patterns for a language model, or anybody who wants to know more."""
     patterns = history.data or []
     zone = dt_util.get_default_time_zone()
-    names = {n.subentry_id: n.title for n in named_patterns(history.config_entry)}
+    asked = {id(p): name for name, p in history.questions().items()}
     grouped = [r for p in patterns for r in p.runs]
     found = []
     for pattern in patterns:
         runs = pattern.runs
         details: dict[str, Any] = {
-            "name": names.get(pattern.known or ""),
+            "device": pattern.known,
+            "asked_about": asked.get(id(pattern)),
             "summary": summary(pattern),
             "phase": pattern.phase,
             "shapes": shapes_as_dicts(pattern.shapes),
@@ -326,6 +486,10 @@ def patterns_report(history: RunHistory, with_runs: bool = False) -> dict[str, A
             "in_patterns": round(history.per_day(grouped), 2),
         },
         "devices_without_a_power_sensor": history.without_power,
+        "devices": [
+            {"name": d.name, "known": bool(d.shapes), "phases": list(d.phases)}
+            for d in history.devices.values()
+        ],
         "patterns": found,
     }
     if with_runs:

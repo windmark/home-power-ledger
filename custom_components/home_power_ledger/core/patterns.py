@@ -48,7 +48,8 @@ class Shape:
     # Of each step
     watts: tuple[float, ...]
     seconds: float
-    cycles: bool = False
+    # On and off in turns. A single use cannot tell, so it can be unknown.
+    cycles: bool | None = False
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class Pattern:
 type _Item = tuple[Run, Shape]
 
 
-def _watts(run: Run) -> tuple[float, ...]:
+def watts_of(run: Run) -> tuple[float, ...]:
     """Of each step, without the short ones."""
     steps = [s.watts for s in run.steps if s.seconds >= SHORT_STEP]
     return tuple(steps or [max(s.watts for s in run.steps)])
@@ -90,22 +91,23 @@ def _off(a: Sequence[float], b: Sequence[float]) -> float:
     return max(abs(x / y - 1) for x, y in zip(a, b, strict=True)) / SAME_WATTS
 
 
-def _distance(a: Shape, b: Shape) -> float:
+def distance(a: Shape, b: Shape) -> float:
     watts = _off(a.watts, b.watts)
     length = abs(log(a.seconds / b.seconds)) / log(SAME_LENGTH)
-    if a.cycles != b.cycles or max(watts, length) > 1:
+    cycles = None in (a.cycles, b.cycles) or a.cycles == b.cycles
+    if not cycles or max(watts, length) > 1:
         return inf
     return hypot(watts, length)
 
 
-def _same_phase(a: str | None, b: str | None) -> bool:
+def same_phase(a: str | None, b: str | None) -> bool:
     """Not every run shows its phase."""
     return a is None or b is None or a == b
 
 
 def _with_shapes(runs: Sequence[Run]) -> list[_Item]:
     """Whether a run is one of many in a row can only be seen with the others."""
-    watts = [_watts(r) for r in runs]
+    watts = [watts_of(r) for r in runs]
     row = [1] * len(runs)
     chain: list[list[int]] = []
     for i, run in enumerate(runs):
@@ -118,7 +120,7 @@ def _with_shapes(runs: Sequence[Run]) -> list[_Item]:
             last = runs[c[-1]]
             if (
                 _off(watts[i], watts[c[-1]]) <= 1
-                and _same_phase(run.phase, last.phase)
+                and same_phase(run.phase, last.phase)
                 and run.start >= last.start + last.seconds
             ):
                 c.append(i)
@@ -153,9 +155,9 @@ class _Group:
     items: list[_Item]
 
     def distance(self, item: _Item) -> float:
-        if not _same_phase(item[0].phase, self.phase):
+        if not same_phase(item[0].phase, self.phase):
             return inf
-        return min(_distance(item[1], s) for s in self.shapes)
+        return min(distance(item[1], s) for s in self.shapes)
 
 
 def _nearest(item: _Item, groups: Sequence[_Group]) -> _Group | None:
@@ -213,7 +215,7 @@ def _group(items: Collection[_Item], zone: tzinfo) -> list[_Group]:
     groups = []
 
     def alike(shape: Shape, phase: str | None) -> list[_Item]:
-        return [i for i in left if i[0].phase == phase and _distance(i[1], shape) < inf]
+        return [i for i in left if i[0].phase == phase and distance(i[1], shape) < inf]
 
     def weight(group: Collection[_Item]) -> float:
         runs = [r for r, _ in group]
@@ -239,7 +241,7 @@ def _merge_variants(groups: Collection[_Group]) -> list[_Group]:
         for other in merged[merged.index(group) + 1 :]:
             warm = other.shapes[0]
             size = len(warm.watts)
-            if size >= len(full) or not _same_phase(group.phase, other.phase):
+            if size >= len(full) or not same_phase(group.phase, other.phase):
                 continue
             lasts = median(_tail(r, size) for r, _ in group.items)
             after = [
@@ -261,7 +263,7 @@ def _tail(run: Run, size: int) -> float:
     return sum(s.seconds for s in run.steps[-size:])
 
 
-def _uses(runs: Sequence[Run]) -> list[list[Run]]:
+def uses(runs: Sequence[Run]) -> list[list[Run]]:
     """Runs with only a short break between them are one use."""
     uses = [[runs[0]]]
     for a, b in pairwise(runs):
@@ -275,14 +277,14 @@ def _uses(runs: Sequence[Run]) -> list[list[Run]]:
 def look(pattern: Pattern, days: float) -> Look:
     """The numbers that the catalogue compares."""
     runs = pattern.runs
-    uses = _uses(runs)
+    each = uses(runs)
     main = [max(r.steps, key=lambda s: s.watts * s.seconds).watts for r in runs]
     first = pattern.shapes[0].watts
     return Look(
         watts=median(main),
         seconds=median(r.seconds for r in runs),
-        in_a_row=median(len(u) for u in uses),
-        minutes=median((u[-1].start + u[-1].seconds - u[0].start) / 60 for u in uses),
+        in_a_row=median(len(u) for u in each),
+        minutes=median((u[-1].start + u[-1].seconds - u[0].start) / 60 for u in each),
         per_day=len(runs) / days,
         timer=_is_timed(runs),
         heats_up=len(first) > 1 and first[0] > first[-1] * (1 + 2 * SAME_WATTS),
