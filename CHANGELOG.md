@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-31
+
 ### Added
 
 - A page in the sidebar that finds your devices: tell it what you own, answer one question for each device, and see the last uses and their power.
