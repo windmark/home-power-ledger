@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime
 
 import pytest
@@ -53,6 +54,32 @@ def test_a_metered_device_on_a_circuit_counts_once():
     assert result.always_on_unexplained == pytest.approx(NETWORK_W - 80)
 
 
+def test_a_plug_of_a_device_on_a_circuit_is_on_the_circuit():
+    office = Circuit("a", "Office", 150)
+    result = ledger(circuits=[office, Circuit("b", "PC", 60, ["freezer"], "a")])
+    assert result.always_on_tested == pytest.approx(100)
+    assert result.circuits_left == pytest.approx({"a": 90})
+
+
+def test_a_plug_that_is_new():
+    """It has data for two days only."""
+    new = {h: v for h, v in freezer(WEEK).items() if h >= WEEK[-48]}
+    result = ledger(
+        devices={"freezer": new}, circuits=[Circuit("a", "Cellar", 130, ["freezer"])]
+    )
+    assert result.devices_always_on["freezer"] == pytest.approx(FREEZER_W)
+    assert result.circuits["a"] == pytest.approx(80)
+    assert result.always_on == pytest.approx(NETWORK_W)
+
+
+def test_what_is_not_always_on_does_not_count_as_energy():
+    oven = Circuit("a", "Oven", 2000)
+    assert ledger(circuits=[oven]).too_much_tested
+    result = ledger(circuits=[replace(oven, always_on=False)])
+    assert result.tested == 0
+    assert not result.too_much_tested
+
+
 def test_a_device_on_a_tested_circuit_counts_once():
     office, computer = Circuit("a", "Office", 120), Circuit("b", "PC", 50, (), "a")
     assert ledger(circuits=[office, computer]).always_on_tested == pytest.approx(120)
@@ -101,6 +128,11 @@ def test_a_day_without_power_readings_uses_the_counter():
 def test_a_counter_that_starts_again_is_not_negative_energy():
     broken = freezer(WEEK) | {WEEK[30]: -800.0}
     assert ledger(devices={"freezer": broken}).measured == pytest.approx(1.2, abs=0.01)
+
+
+def test_a_house_counter_that_starts_again():
+    broken = house(WEEK) | {WEEK[30]: -800.0}
+    assert make_ledger(broken, {}, ZONE).house == pytest.approx(8, abs=0.1)
 
 
 def test_phases_that_do_not_show_the_house_do_not_count():

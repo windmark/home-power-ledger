@@ -26,6 +26,8 @@ QUIET_HOURS = 4
 # while the sun or a battery feeds the house, as they measure the grid.
 PHASE_TOLERANCE_W = 25.0
 PHASE_TOLERANCE = 0.1
+# How much more than the always-on load the tests may add up to.
+TOO_MUCH_W = 20.0
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,8 @@ class Circuit:
     devices: Collection[str] = ()
     # The circuit that it belongs to, if that one was tested too
     part_of: str | None = None
+    # If not, a test tells the power, but not the energy of a day.
+    always_on: bool = True
 
 
 @dataclass(frozen=True)
@@ -65,10 +69,18 @@ class Ledger:
     devices_always_on: dict[str, float] = field(default_factory=dict)
     # What each circuit draws all the time, without its metered devices
     circuits: dict[str, float] = field(default_factory=dict)
+    # What the tested devices on a circuit leave of that
+    circuits_left: dict[str, float] = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
         return self.house is not None
+
+    @property
+    def too_much_tested(self) -> bool:
+        """Something was on in the tests that is not always on."""
+        left = self.always_on_unexplained
+        return left is not None and left < -TOO_MUCH_W
 
     @property
     def unmapped_share(self) -> float | None:
@@ -107,8 +119,17 @@ def quietest(house: Series, hours: Sequence[int]) -> Sequence[int]:
     )
 
 
-def _device_watts(energy: Series, hours: Sequence[int]) -> float:
-    return fmean(max(0.0, energy.get(h, 0.0)) for h in hours) * 1000
+def _device_nights(energy: Series, nights: Sequence[Sequence[int]]) -> list[float]:
+    """The W of a device in each night. In a night before it had a plug, it drew as
+    much as in the others."""
+    known = [
+        fmean(max(0.0, energy[h]) for h in night) * 1000
+        if all(h in energy for h in night)
+        else None
+        for night in nights
+    ]
+    usual = median([w for w in known if w is not None] or [0.0])
+    return [usual if w is None else w for w in known]
 
 
 def _phase_night(
@@ -132,6 +153,8 @@ def make_ledger(
 ) -> Ledger:
     """house, devices: kWh in each hour. power, phases: mean W in each hour, of
     the house and of each phase."""
+    # A counter that starts again gives a large negative hour.
+    house = {h: max(0.0, kwh) for h, kwh in house.items()}
     days = full_days(house, zone)
     span = Ledger(
         days=len(days),
@@ -154,8 +177,7 @@ def make_ledger(
         fmean(w[h] for h in night) for w, night in zip(watts, nights, strict=True)
     ]
     device_nights = {
-        name: [_device_watts(series, night) for night in nights]
-        for name, series in devices.items()
+        name: _device_nights(series, nights) for name, series in devices.items()
     }
     measured_nights = [sum(n) for n in zip(*device_nights.values(), strict=True)] or [
         0.0
@@ -171,13 +193,18 @@ def make_ledger(
         if phases and (found := _phase_night(phases, night, total))
     ]
 
-    own = {
-        c.id: max(0.0, c.watts - sum(device_always_on.get(d, 0.0) for d in c.devices))
-        for c in circuits
-    }
-    # A device on a tested circuit is in the number of the circuit already.
+    parts: dict[str | None, list[Circuit]] = defaultdict(list)
     known = {c.id for c in circuits}
-    tested = sum(own[c.id] for c in circuits if c.part_of not in known)
+    for c in circuits:
+        parts[c.part_of if c.part_of in known else None].append(c)
+    own = {}
+    for c in circuits:
+        # A plug of a device on the circuit is on the circuit too.
+        plugs = {d for part in (c, *parts[c.id]) for d in part.devices}
+        measured_w = sum(device_always_on.get(d, 0.0) for d in plugs)
+        own[c.id] = max(0.0, c.watts - measured_w) if c.always_on else 0.0
+    # A device on a tested circuit is in the number of the circuit already.
+    tested = sum(own[c.id] for c in parts[None])
     measured = sum(device_day.values())
     return Ledger(
         days=span.days,
@@ -198,4 +225,9 @@ def make_ledger(
         devices=device_day,
         devices_always_on=device_always_on,
         circuits=own,
+        circuits_left={
+            c.id: own[c.id] - sum(own[part.id] for part in parts[c.id])
+            for c in circuits
+            if parts[c.id]
+        },
     )
