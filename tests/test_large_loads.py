@@ -249,6 +249,50 @@ async def test_i_am_using_it_now(home, ask, freezer):
     assert len(device(overview, "Raclette")["found"]["uses"]) == 1
 
 
+async def test_a_use_was_another_device(home, kitchen, ask):
+    overview = await ask("own", names=OWNED)
+    for name in OWNED[:2]:
+        start = device(overview, name)["question"]["start"]
+        overview = await ask("answer", name=name, start=start, answer="yes")
+
+    def count(overview, name):
+        return len(device(overview, name)["found"]["uses"])
+
+    use = device(overview, "Kettle")["found"]["uses"][-1]
+    when = {"start": use["start"], "seconds": use["seconds"]}
+    there = {**when, "source": "Kettle", "target": "Filter coffee machine"}
+    overview = await ask("move", **there)
+    assert [count(overview, n) for n in OWNED[:2]] == [3, 5]
+    assert list(await energy(home)) == ["28 08", "29 08", "30 08"]
+    assert await ask("move", **there) == "not_found"
+    # It is still so after a restart.
+    await home.config_entries.async_reload(kitchen.entry_id)
+    await home.async_block_till_done(wait_background_tasks=True)
+    assert await ask("overview") == overview
+    back = {**when, "source": "Filter coffee machine", "target": "Kettle"}
+    overview = await ask("move", **back)
+    assert [count(overview, n) for n in OWNED[:2]] == [4, 4]
+    # Away, and back again
+    overview = await ask("move", **when, source="Kettle", target=None)
+    assert [count(overview, n) for n in OWNED[:2]] == [3, 4]
+    overview = await ask("move", **when, source=None, target="Kettle")
+    assert [count(overview, n) for n in OWNED[:2]] == [4, 4]
+    # Only between devices that are known
+    assert await ask("move", **{**there, "target": "Raclette"}) == "not_found"
+
+
+async def test_ask_again(home, ask):
+    await confirm(ask)
+    assert await energy(home)
+    overview = await ask("reset", name="Kettle")
+    kettle = device(overview, "Kettle")
+    assert not kettle["answered"]
+    assert kettle["found"] is None
+    assert kettle["question"]
+    assert await energy(home) == {}
+    assert await ask("reset", name="Toaster") == "not_found"
+
+
 async def test_devices_stay_after_a_restart(home, kitchen, ask):
     overview = await ask("own", names=OWNED)
     question = device(overview, "Kettle")["question"]

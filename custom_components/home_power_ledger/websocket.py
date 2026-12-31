@@ -96,6 +96,7 @@ def _overview(runs: RunHistory) -> _Message:
             "name": device.name,
             "listed": device.kind is not None,
             "later": device.later > now,
+            "answered": bool(device.shapes or device.refused or device.later > now),
             "found": None,
             "question": None,
         }
@@ -203,7 +204,37 @@ async def _learn(_: HomeAssistant, runs: RunHistory, msg: _Message) -> Any:
     return _overview(runs) if done else None
 
 
+@_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/move",
+        vol.Required("start"): vol.Coerce(float),
+        vol.Required("seconds"): vol.All(vol.Coerce(float), vol.Range(0, 86400)),
+        vol.Required("source"): vol.Any(str, None),
+        vol.Required("target"): vol.Any(str, None),
+    }
+)
+async def _move(_: HomeAssistant, runs: RunHistory, msg: _Message) -> Any:
+    done = await runs.async_move(
+        msg["start"], msg["seconds"], msg["source"], msg["target"]
+    )
+    return _overview(runs) if done else None
+
+
+@_command({vol.Required("type"): f"{DOMAIN}/reset", vol.Required("name"): str})
+async def _reset(_: HomeAssistant, runs: RunHistory, msg: _Message) -> Any:
+    return _overview(runs) if await runs.async_reset(msg["name"]) else None
+
+
 @callback
 def async_setup_websocket(hass: HomeAssistant) -> None:
-    for command in (_get_overview, _own, _answer, _get_curve, _get_live, _learn):
+    for command in (
+        _get_overview,
+        _own,
+        _answer,
+        _get_curve,
+        _get_live,
+        _learn,
+        _move,
+        _reset,
+    ):
         websocket_api.async_register_command(hass, command)
