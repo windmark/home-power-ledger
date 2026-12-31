@@ -97,7 +97,10 @@ The integration finds what comes back again and again among the loads without a 
 
 - A rise of 250 W or more starts a run. A fall ends the run that fits it best. If it fits none and is smaller than the last run, that device goes on with less: a new step.
 - The values between two levels tell the moment of the change. So the length of a run is more exact than the grid.
-- A short run at the moment when a plug changes is the plug that reports late. It does not count.
+- Plugs report up to 40 seconds later than the house. Each jump of a plug is moved to the moment when the house shows it. A short run that is left at such a moment does not count.
+- The level without runs is the base. A dip of up to 90 seconds does not change it, because what is always on does not stop for so short. In an earlier version, such a dip made a run of 12 kWh.
+- If the house draws clearly less than the devices that should be on, one of them is off, and its run ends.
+- A gap of up to 30 seconds is filled with the last value. A longer one ends what is known.
 - The phase needs 40 % of the watts on one phase, and 1.4 times as much as on the next.
 
 **Patterns** (`core/patterns.py`). Runs with the same steps (7 % of the watts), a similar length and the same phase are one pattern. It needs 4 runs on 2 days.
@@ -112,9 +115,10 @@ The integration finds what comes back again and again among the loads without a 
 
 **How good it is.** Replayed with 13 days of the house, with plugs that were hidden from the method:
 
-- All 203 runs of a dishwasher and a washing machine were seen. For the dishwasher, start, end and energy were right for 93 % of its energy. For the washing machine, for 67 %, mostly because the house showed more than its plug did.
-- The patterns of the dishwasher from the first week found 86 of its 89 runs in the second week, with 2 false ones. The energy was 7.83 instead of 7.88 kWh.
-- The pattern of the washing machine found 19 of 30 runs, without a false one, but only half of the energy.
+- All 208 runs of a dishwasher and a washing machine were seen. For the dishwasher, start, end and energy were right for 92 % of its energy. For the washing machine, for 67 %, mostly because the house showed more than its plug did.
+- The patterns of the dishwasher from the first week found 88 of its 91 runs in the second week, with 1 false one. The energy was 8.40 instead of 8.46 kWh.
+- The pattern of the washing machine found 22 of 30 runs, with 1 false one, but only half of the energy.
+- With six different starting points, the total was between 29.9 and 30.7 kWh. Single days differed by up to 25 %.
 - A dryer with 336 W was not found. Loads without clear jumps stay unmapped.
 - A coffee machine that was shown three times was found with both steps on four earlier days, and in the morning of the same day. Nobody confirmed these times.
 - Six uses of a microwave and a coffee machine, at known times, were all found with the right phase.

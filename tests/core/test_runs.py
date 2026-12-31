@@ -85,7 +85,7 @@ def test_a_plug_that_reports_late_is_no_run():
 
 def test_a_gap_ends_what_is_known():
     start = at(30, "09:00")
-    house = [(START, 300.0), (start, 2300.0), (start + 60, nan), (start + 90, 300.0)]
+    house = [(START, 300.0), (start, 2300.0), (start + 60, nan), (start + 180, 300.0)]
     assert runs([], house=house) == []
 
 
@@ -99,3 +99,72 @@ def test_two_phases_give_none():
     amps["L2"] = amps["L1"]
     (run,) = find_runs(power(uses, START), [], amps, START, END)
     assert run.phase is None
+
+
+def late(samples, seconds=20.0, base=300.0):
+    """A plug that measures the same as the house, but reports it later."""
+    return [(START, 0.0), *((time + seconds, w - base) for time, w in samples[1:])]
+
+
+def test_a_late_plug_does_not_change_what_comes_after():
+    """The house is below nothing until the plug reports. That is not the new base."""
+    metered = [(at(30, "09:00"), KETTLE, "L1")]
+    after = [(at(30, "09:10"), MICROWAVE, "L3")]
+    plug = late(power(metered, START))
+    (run,) = runs(metered + after, [plug])
+    assert run.steps[0].watts == pytest.approx(1500, abs=20)
+    assert run.seconds == pytest.approx(28, abs=2)
+
+
+def test_a_short_dip_is_no_run():
+    start = at(30, "09:00")
+    house = [(START, 600.0), (start, 0.0), (start + 40, 600.0)]
+    assert runs([], house=house) == []
+
+
+def test_pulses_that_were_there_from_the_start():
+    """It starts in the middle of a pulse, so the first base is too high."""
+    house = [(START, 2300.0), (START + 60, 300.0)]
+    for i in range(5):
+        house += [(START + 90 + i * 60, 2300.0), (START + 120 + i * 60, 300.0)]
+    assert [round(r.steps[0].watts) for r in runs([], house=house)] == [2000] * 5
+
+
+def test_a_run_that_stops_slowly_does_not_go_on():
+    start = at(30, "09:00")
+    house = [(START, 300.0), (start, 1300.0)]
+    house += [(start + 300 + i * 10, 1300.0 - i * 50) for i in range(1, 21)]
+    assert sum(r.kwh for r in runs([], house=house)) < 0.15
+
+
+def test_a_short_gap_does_not_matter():
+    start = at(30, "09:00")
+    house = [
+        (START, 300.0),
+        (start, 2300.0),
+        (start + 60, nan),
+        (start + 80, 2300.0),
+        (start + 200, 300.0),
+    ]
+    (run,) = runs([], house=house)
+    assert run.seconds == pytest.approx(200, abs=3)
+
+
+@pytest.mark.parametrize("gap", (20, 120))
+def test_a_plug_that_is_gone_while_its_device_runs(gap):
+    start = at(30, "09:00")
+    uses = [(start, KETTLE, "L1")]
+    plug = [
+        (START, 0.0),
+        (start, 2000.0),
+        (start + 50, nan),
+        (start + 50 + gap, 2000.0),
+        (start + 200, 0.0),
+    ]
+    assert runs(uses, [plug]) == []
+
+
+def test_a_plug_that_is_gone_while_its_device_is_off():
+    uses = [(at(30, "09:00"), MICROWAVE, "L3")]
+    plug = [(START, 0.0), (at(30, "08:30"), nan)]
+    assert len(runs(uses, [plug])) == 1

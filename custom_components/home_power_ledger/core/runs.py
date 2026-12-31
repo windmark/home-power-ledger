@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from math import ceil, isnan, nan
+from math import ceil, inf, isnan, nan
 from statistics import fmean, median
 
 from .switching import VOLTS, Samples
@@ -24,13 +24,20 @@ SAME = 0.05
 # A device does not draw exactly the same when it stops as when it started.
 FIT_W = 100.0
 FIT = 0.12
+# If this share of the smallest device is missing, one of them is off.
+GONE = 0.5
 # A shorter run is a motor that starts, or two sensors that do not agree.
 SHORTEST = 10
 # After this time, it is not a run but something that was left on.
 LONGEST = 6 * 3600
+# A sensor that is gone for a moment has probably not changed.
+SHORT_GAP = 30
 # How late a plug can report a change that the house shows already
 PLUG_DELAY = 40
 PLUG_SHARE = 0.6
+# What is always on does not stop for such a short time. It is a plug and the house
+# that do not agree.
+DIP = 90
 # The share of the watts that has to be on one phase, and its lead on the next.
 # It is less than for a test, because more happens at the same time.
 PHASE_SHARE = 0.4
@@ -133,20 +140,28 @@ def _runs(power: Sequence[float]) -> Iterator[tuple[float, float, _Open]]:
     """Each run with its start and end on the grid."""
     on: list[_Open] = []
     base = 0.0
+    # What the base was before it fell, and when it fell
+    higher, fell = 0.0, -inf
+    # At first, something can be on already. Then the base is too high.
+    trusted = False
     before: _Level | None = None
     for level in _levels(power):
         if level is None or before is None:
             on.clear()
             before = level
             base = level.ends if level else 0.0
+            fell, trusted = -inf, False
             continue
         change = level.begins - before.ends
+        if not on and change > 0 and before.last - fell <= DIP / GRID:
+            # It only comes back to what it was.
+            base = higher
+            change = level.begins - base
         jumps = abs(change) >= MIN_WATTS / 2
         at = _moment(power, before, level) if jumps else level.first
         if change >= MIN_WATTS:
-            if not on:
-                base = before.ends
             on.append(_Open(change, [(at, [])]))
+            trusted = True
         elif jumps and change < 0 and on:
             for closed in _closed(on, -change, level.begins - base):
                 on.remove(closed)
@@ -157,17 +172,32 @@ def _runs(power: Sequence[float]) -> Iterator[tuple[float, float, _Open]]:
                 if 0 < rest < last.watts:
                     last.watts = rest
                     last.steps.append((at, []))
+        while on and (missing := _missing(on, level.middle - base)):
+            # Something went off and nothing showed it, because the power fell slowly
+            # or something else started at the same moment.
+            gone = min(reversed(on), key=lambda o: abs(o.watts - missing))
+            on.remove(gone)
+            yield gone.steps[0][0], at, gone
         if on:
-            others = base + sum(o.watts for o in on[:-1])
-            seen = level.middle - others
-            if seen > 0:
-                size = level.last - level.first + 1
-                on[-1].steps[-1][1].extend([seen] * size)
+            seen = level.middle - base - sum(o.watts for o in on[:-1])
+            size = level.last - level.first + 1
+            on[-1].steps[-1][1].extend([max(0.0, seen)] * size)
             for old in [o for o in on if level.last - o.steps[0][0] > LONGEST / GRID]:
                 on.remove(old)
+                trusted = False
         if not on:
+            if level.ends < base - FIT_W:
+                if trusted and level.first - fell > DIP / GRID:
+                    higher, fell = base, level.first
+                trusted = True
             base = level.ends
         before = level
+
+
+def _missing(on: Sequence[_Open], left: float) -> float:
+    """What the devices should draw more than the house does, if it is much."""
+    missing = sum(o.watts for o in on) - left
+    return missing if missing > max(FIT_W, GONE * min(o.watts for o in on)) else 0.0
 
 
 def _closed(on: Sequence[_Open], fall: float, left: float) -> Collection[_Open]:
@@ -192,9 +222,13 @@ def find_runs(
     end: float,
 ) -> list[Run]:
     """The runs that start and end in this time."""
-    power = on_grid(house, start, end)
-    metered = [[0.0 if isnan(x) else x for x in on_grid(p, start, end)] for p in plugs]
-    rest = [x - sum(p[i] for p in metered) for i, x in enumerate(power)]
+    power = _filled(on_grid(house, start, end), SHORT_GAP // GRID)
+    metered = [_of_plug(on_grid(_in_time(p, power, start), start, end)) for p in plugs]
+    # Less than nothing means that a plug and the house do not agree yet.
+    rest = [
+        nan if isnan(left := x - sum(p[i] for p in metered)) else max(0.0, left)
+        for i, x in enumerate(power)
+    ]
     amps = {name: on_grid(samples, start, end) for name, samples in currents.items()}
     found = []
     for first, last, device in _runs(rest):
@@ -224,6 +258,51 @@ def _joined(steps: Collection[Step]) -> list[Step]:
             step = Step(energy / seconds, seconds)
         joined.append(step)
     return joined
+
+
+def _filled(values: Sequence[float], longest: float) -> list[float]:
+    """Goes on with the last value in gaps up to this long."""
+    filled: list[float] = []
+    last, gap = nan, 0
+    for x in values:
+        gap = gap + 1 if isnan(x) else 0
+        last = x if gap == 0 else last
+        filled.append(last if gap <= longest else nan)
+    return filled
+
+
+def _of_plug(values: Sequence[float]) -> list[float]:
+    """In a long gap, a plug that was off stays off. If it was on, nobody knows."""
+    held = _filled(values, inf)
+    short = _filled(values, SHORT_GAP // GRID)
+    return [
+        0.0 if isnan(h) else h if h < MIN_WATTS / 2 else s
+        for h, s in zip(held, short, strict=True)
+    ]
+
+
+def _in_time(plug: Samples, house: Sequence[float], start: float) -> Samples:
+    """Moves each jump of a plug to the moment when the house shows it.
+
+    Otherwise the plug is taken off too late, and the rest shows a run that was
+    not there, or falls below nothing."""
+    moved: list[tuple[float, float]] = []
+    before = 0.0
+    for time, value in plug:
+        jump = value - before
+        if moved and abs(jump) >= MIN_WATTS / 2:
+            now = int((time - start) // GRID)
+            first = max(1, now - PLUG_DELAY // GRID)
+            best, seen = 0, PLUG_SHARE * abs(jump)
+            for i in range(first, min(now + 2, len(house) - 1)):
+                change = (house[i + 1] - house[i - 1]) * (1 if jump > 0 else -1)
+                if change > seen:
+                    best, seen = i, change
+            if best:
+                time = max(moved[-1][0], min(time, start + best * GRID))
+        moved.append((time, value))
+        before = 0.0 if isnan(value) else value
+    return moved
 
 
 def _is_late_plug(
