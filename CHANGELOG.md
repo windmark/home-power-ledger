@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- A plug that reports late could cause long runs that were not there, up to 12 kWh in one test.
+- A plug or a house sensor that is gone for a moment no longer ends or invents a run.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added
