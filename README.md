@@ -64,32 +64,50 @@ Open the integration, select **Test a circuit or device** and give it a name. Th
 
 So that the result is right:
 
-- Test when little else switches. Late in the evening is best. If something else changes at the same time, there is no result, and you try again.
-- Loads from about 10 W can be found at night.
+- Test when little else switches. After 23:00 is best. If something else changes at the same time, there is no result, and you try again.
+- Loads from about 5 W can be found at night. The phase needs more, often 60 W. Without a phase, plug a kettle into the circuit and test again, or enter the phase yourself.
+- **Not confirmed** means that something else came back than what you switched off. That is normal for a computer that does not start by itself.
 - Select the plugs that are on the circuit. Their always-on load then does not count twice.
-- To see what is behind a circuit, unplug its devices one by one, and select the circuit under **Part of**.
+- Turn **Always on** off for something that only happened to run, such as lights.
+
+To see what is behind a circuit, start with the largest one. Test its devices one by one, and select the circuit under **Part of**. The circuit then shows what is **not found yet**.
 
 > [!WARNING]
-> Use only the normal switches of the breakers. Do not open the cabinet, and leave the main switch and the breakers of the inverter alone. Shut down computers on the circuit first, and do not switch off anything that somebody depends on.
+> Use only the normal switches of the breakers. Do not open the cabinet, and leave the main switch and the breakers of the inverter alone. Shut down computers first, and do not switch off anything that somebody depends on.
 
-A circuit that powers Home Assistant or the network cannot be tested like this, because the readings stop. Use a laptop for it.
+### Survey the whole house with a laptop
 
-### Test circuits that power Home Assistant or the network
+Many circuits power Home Assistant or the network, and then the readings stop. A script on a laptop reads the inverter directly, so everything else can be off. It is made for the EcoFlow PowerOcean Plus, and only reads. It needs Python 3.12 or newer.
 
-A script on a laptop reads the inverter directly, so Home Assistant and the network can be off. It is made for the EcoFlow PowerOcean Plus, needs Python 3.12 or newer, and only reads.
+One evening can be enough. The file keeps all values of the inverter, so a better method can use it later.
 
-1. **Prepare.** Download this repository to the laptop. Run the laptop on its battery, and keep it awake. It needs a connection to the inverter that does not depend on the circuits that you test, for example a cable.
-2. **Shut down Home Assistant.** It is not known if the inverter answers two readers at once.
-3. **Start the script.** It first shows what the house draws now. If that number is right, the connection works.
+**Some days before: a trial of 10 minutes**
+
+1. Download this repository to the laptop. Number the breakers, and take a photo.
+2. Give the laptop a connection to the inverter that no tested circuit cuts. The best is a cable from the inverter to the laptop. If there is a switch or router between them, power it from an extension cable, and test the circuit of that cable last.
+3. Disable the inverter's integration in Home Assistant. The inverter probably answers one reader only.
+4. Start the script and test one lamp:
 
    ```sh
    python3 scripts/record_survey.py --host <address of the inverter>
    ```
 
-4. **Test.** Type the name of a circuit, and switch it off and on when the script asks. You see each result at once, and can repeat a test. An empty name ends the script.
-5. **Import.** Start Home Assistant again. Open the settings of the integration, select **Import a survey** and give it the file. You choose which circuits to save. A circuit that has the same name already keeps its plugs and gets the new result.
+5. Import the file, to see that it works. Then enable the integration again, and delete the file and the lamp.
 
-If a circuit cuts the connection to the inverter, its test has no result. The others are not affected.
+**The evening**
+
+1. Start after 23:00. The panels are dark, and the battery has reached its reserve at least 5 minutes ago. The script warns if the inverter is still active.
+2. Make the house as it is at night: lights, televisions and computers off, no washing or cooking.
+3. Unplug the fridge, the freezer and other devices that have a plug with a meter. Keep the doors closed.
+4. Shut down servers and the computer that runs Home Assistant, **not only Home Assistant**. If it starts again during the survey, it can take the connection of the script. You can measure it: type its name, shut it down first, pull its cable instead of a breaker, and type `x` to leave it off.
+5. Test one circuit after the other, and the one of the laptop's connection last. Press Enter at the same moment as you switch. For each circuit, note its RCD and what went dark.
+6. At the end, type `check all` and switch all tested circuits off together. The script shows if they add up, and what the house draws without them. You can also check one RCD: use the same name as you gave for the group.
+7. Type `end`. Switch everything on again, **the fridge and the freezer too**. Look at the heating.
+8. Start Home Assistant. Open the settings of the integration, select **Import a survey** and give it the file. Keep a copy.
+
+It takes about 4 minutes for each circuit, and more with repeats. You can stop at any time with `end`, and go on another evening with the same file. If a circuit cuts the connection, its test has no result and the others are not affected.
+
+If an RCD does not stay on, unplug what is on it and try again. If it still does not, call an electrician.
 
 ### Sensors
 
@@ -98,17 +116,22 @@ They change once a day, at 00:30, from the last 14 full days.
 - **Unmapped energy:** what neither plugs nor tests explain, in kWh a day. Its attributes have the whole ledger.
 - **Unmapped share:** the same, in % of what the house uses.
 - **Always on without a plug:** what runs all the time and has no plug, in W.
-- **Always on and unexplained:** what the tests leave of it.
+- **Always on and unexplained:** what the tests leave of it. Its attributes list the circuits, the largest first. It does not reach 0, because the inverter needs some power too.
 - **Always on L1, L2 and L3:** what each phase draws all the time, with the plugs.
-- **One sensor for each test:** what it drew. Its attributes have the error, the phase and the time of the test.
-- **Status:** ready, or still collecting days.
+- **One sensor for each test:** what it drew. Its attributes have the error, the phase, the time, your notes and what is not found yet.
+- **Status:** ready, still collecting days, or a warning that the tests add up to more than is always on.
 
 ### Automations and agents
 
 - `home_power_ledger.get_results` returns the whole ledger as one answer, with each metered device and each test.
-- `home_power_ledger.measure_switch` takes two times and returns the watts, the error and the phase. It saves nothing.
+- `home_power_ledger.measure_switch` returns the watts, the error and the phase of something that was switched off. The time of switching on is optional. It saves nothing.
 
-An agent can use both to look for the unmapped load. For example, it can measure what happened each time a television was switched off.
+An agent can use both to look for the unmapped load. For example, it can measure each moment in which a light was switched off, and take the median.
+
+## What it cannot find
+
+- **The inverter.** The power of the house is calculated from the grid, the panels and the battery. So the inverter's own use and losses are in the unmapped part, and no breaker shows them.
+- **Cooking and other short loads.** A test is a snapshot, so it explains mostly what is always on.
 
 ## How it works
 
