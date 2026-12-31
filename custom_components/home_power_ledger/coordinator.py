@@ -84,8 +84,6 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
 
     async def async_scheduled_refresh(self, _now: datetime) -> None:
         await self.async_refresh()
-        if self.runs:
-            await self.runs.async_refresh()
 
     async def _async_update_data(self) -> Ledger:
         options = self.config_entry.options

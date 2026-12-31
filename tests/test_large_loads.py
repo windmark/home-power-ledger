@@ -5,9 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytest
+from homeassistant.components.recorder.statistics import statistics_during_period
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.helpers.recorder import get_instance
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
@@ -16,6 +21,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from custom_components.home_power_ledger.const import DOMAIN
+from custom_components.home_power_ledger.device_energy import DeviceEnergy
 from custom_components.home_power_ledger.discovery import power_sensors
 from tests.conftest import (
     HOUSE_POWER,
@@ -173,7 +179,12 @@ async def test_questions(home, ask):
     large = (await results(home))["large_loads"]
     assert large["patterns"][0]["device"] == "Kettle"
     assert large["patterns"][1]["asked_about"] == "Filter coffee machine"
-    assert {"name": "Kettle", "known": True, "phases": ["L3"]} in large["devices"]
+    assert large["devices"][0] == {
+        "name": "Kettle",
+        "known": True,
+        "phases": ["L3"],
+        "energy_statistic": KETTLE_ENERGY,
+    }
 
 
 @pytest.mark.parametrize(("answer", "later"), (("no", False), ("later", True)))
@@ -248,6 +259,111 @@ async def test_devices_stay_after_a_restart(home, kitchen, ask):
     # A device that is not there any more is forgotten.
     overview = await ask("own", names=["Raclette"])
     assert [d["name"] for d in overview["devices"]] == ["Raclette"]
+
+
+KETTLE_KWH = 2000 * 200 / 3.6e6
+KETTLE_ENERGY = f"{DOMAIN}:kettle"
+KETTLE_TODAY = "sensor.home_power_ledger_kettle_today"
+
+
+async def energy(hass, statistic=KETTLE_ENERGY):
+    """kWh in each hour that has some."""
+    await async_wait_recording_done(hass)
+    rows = await get_instance(hass).async_add_executor_job(
+        statistics_during_period,
+        hass,
+        datetime(2026, 12, 1, tzinfo=ZONE),
+        None,
+        {statistic},
+        "hour",
+        None,
+        {"change"},
+    )
+    return {
+        datetime.fromtimestamp(r["start"], ZONE).strftime("%d %H"): r["change"]
+        for r in rows.get(statistic, [])
+        if (r["change"] or 0) > 0.001
+    }
+
+
+async def confirm(ask, name="Kettle"):
+    overview = await ask("own", names=[name])
+    question = device(overview, name)["question"]
+    await ask("answer", name=name, start=question["start"], answer="yes")
+
+
+async def test_energy_for_the_dashboard(home, kitchen, ask):
+    await confirm(ask)
+    found = await energy(home)
+    assert list(found) == [f"{day} 08" for day in (28, 29, 30, 31)]
+    assert list(found.values()) == pytest.approx([KETTLE_KWH] * 4, rel=0.03)
+    # The sum goes on after a restart, and nothing is counted twice.
+    await home.config_entries.async_reload(kitchen.entry_id)
+    await home.async_block_till_done(wait_background_tasks=True)
+    assert await energy(home) == pytest.approx(found)
+
+
+async def test_the_sum_goes_on_when_old_runs_are_gone(home, kitchen, ask):
+    await confirm(ask)
+    found = await energy(home)
+    runs = kitchen.runtime_data.runs
+    runs.since = datetime(2026, 12, 30, tzinfo=ZONE)
+    runs.runs = [r for r in runs.runs if r.start >= at(30, "00:00")]
+    # As after a restart: only the database knows the sum.
+    runs._energy = DeviceEnergy(home)
+    await results(home)
+    assert await energy(home) == pytest.approx(found)
+
+
+async def test_forgetting_a_device_removes_its_energy(home, ask):
+    await confirm(ask)
+    assert await energy(home)
+    assert home.states.get(KETTLE_TODAY)
+    await ask("own", names=["Raclette"])
+    assert await energy(home) == {}
+    assert home.states.get(KETTLE_TODAY) is None
+    assert er.async_get(home).async_get(KETTLE_TODAY) is None
+
+
+async def test_a_sensor_for_each_device(home, kitchen, ask):
+    await ask("own", names=["Kettle"])
+    assert home.states.get(KETTLE_TODAY) is None
+    await confirm(ask)
+    state = home.states.get(KETTLE_TODAY)
+    assert float(state.state) == pytest.approx(KETTLE_KWH, rel=0.03)
+    assert state.attributes["uses_today"] == 1
+    assert state.attributes["last_used"].startswith("2026-12-31T08:00:0")
+    # What the user has changed about the sensor stays.
+    er.async_get(home).async_update_entity(KETTLE_TODAY, name="Tea")
+    await home.config_entries.async_reload(kitchen.entry_id)
+    await home.async_block_till_done(wait_background_tasks=True)
+    assert home.states.get(KETTLE_TODAY).attributes["friendly_name"].endswith("Tea")
+
+
+async def test_an_estimate_does_not_count_as_measured(home, kitchen, ask):
+    await confirm(ask)
+    await set_energy_dashboard(home, [{"stat_consumption": KETTLE_ENERGY}])
+    await home.config_entries.async_reload(kitchen.entry_id)
+    await home.async_block_till_done(wait_background_tasks=True)
+    assert kitchen.runtime_data.devices == {}
+    assert "Kettle" in (await ask("overview"))["kinds"]
+
+
+async def test_new_runs_are_found_during_the_day(home, kitchen, freezer):
+    begin = at(31, "22:05")
+    for time, watts in power([(begin, KETTLE, "L3")], at(31, "22:01")):
+        freezer.move_to(datetime.fromtimestamp(time, ZONE))
+        home.states.async_set(HOUSE_POWER, watts, {"unit_of_measurement": "W"})
+    await async_wait_recording_done(home)
+    freezer.move_to(datetime.fromtimestamp(at(31, "22:18") + 1, ZONE))
+    async_fire_time_changed(home)
+    await home.async_block_till_done(wait_background_tasks=True)
+    assert len(kitchen.runtime_data.runs.runs) == 9
+
+
+async def test_names_that_only_differ_in_signs(ask):
+    overview = await ask("own", names=["PC", "P.C.", "pc"])
+    assert [d["name"] for d in overview["devices"]] == ["PC", "P.C."]
 
 
 async def test_not_running(home, kitchen, ask):

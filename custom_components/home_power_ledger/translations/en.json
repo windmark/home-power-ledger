@@ -350,6 +350,17 @@
             "name": "Devices"
           }
         }
+      },
+      "device_today": {
+        "name": "{device} today",
+        "state_attributes": {
+          "last_used": {
+            "name": "Last used"
+          },
+          "uses_today": {
+            "name": "Uses today"
+          }
+        }
       }
     }
   },

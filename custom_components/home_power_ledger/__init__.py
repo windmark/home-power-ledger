@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -11,6 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CONF_HOUSE_POWER, DOMAIN
 from .coordinator import LedgerConfigEntry, LedgerCoordinator
+from .device_energy import DeviceEnergy
 from .panel import async_add_panel, async_setup_files
 from .run_history import RunHistory, device_store, run_store
 from .services import async_setup_services
@@ -34,6 +37,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> bo
     if entry.options.get(CONF_HOUSE_POWER):
         runs = coordinator.runs = RunHistory(hass, entry, coordinator)
 
+        await runs.async_load_devices()
+
         async def find_runs(hass: HomeAssistant) -> None:
             # The first time, it reads two weeks. Nothing has to wait for that.
             entry.async_create_background_task(
@@ -42,6 +47,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> bo
 
         # The units of the sensors are known when their integrations have started.
         entry.async_on_unload(async_at_started(hass, find_runs))
+
+        async def find_new_runs(_now: datetime) -> None:
+            if runs.data is not None:
+                await runs.async_refresh()
+
+        # Soon after each full hour too, for the statistics of that hour
+        entry.async_on_unload(
+            async_track_time_change(
+                hass, find_new_runs, minute=[3, 18, 33, 48], second=0
+            )
+        )
         await async_add_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     # When the statistics of the last hour of the day are there.
@@ -64,4 +80,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> b
 
 async def async_remove_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> None:
     await run_store(hass, entry).async_remove()
+    stored = await device_store(hass, entry).async_load() or {}
+    DeviceEnergy(hass).forget([d["name"] for d in stored.get("devices", [])])
     await device_store(hass, entry).async_remove()

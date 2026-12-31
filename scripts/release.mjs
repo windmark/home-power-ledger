@@ -1,4 +1,10 @@
-/** Picks the next version, updates the release files and writes release notes. */
+/**
+ * Picks the next version, updates the release files and writes release notes.
+ *
+ * Run it in a pull request to prepare a release. After the merge it finds the
+ * version in the changelog and changes no file, so that nothing has to be pushed
+ * to a protected main.
+ */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -70,19 +76,32 @@ function moveUnreleased(changelog, version, date) {
   };
 }
 
+/** The notes of a version that a pull request has prepared already. */
+function preparedNotes(changelog, version) {
+  const heading = `\n## [${version}]`;
+  const start = changelog.indexOf(heading);
+  if (start === -1) {
+    return null;
+  }
+  const from = changelog.indexOf("\n", start + 1);
+  const end = changelog.indexOf("\n## ", from);
+  return changelog.slice(from, end === -1 ? undefined : end).trim();
+}
+
 function release() {
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
   const version = nextVersion(manifest.version, releasedVersions());
-  const date = new Date().toISOString().slice(0, 10);
-  const moved = moveUnreleased(
-    readFileSync(CHANGELOG_PATH, "utf8"),
-    version,
-    date,
-  );
-  writeFileSync(CHANGELOG_PATH, moved.changelog);
-  manifest.version = version;
-  writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
-  writeFileSync("RELEASE_NOTES.md", `${moved.notes}\n`);
+  const changelog = readFileSync(CHANGELOG_PATH, "utf8");
+  let notes = preparedNotes(changelog, version);
+  if (notes === null) {
+    const date = new Date().toISOString().slice(0, 10);
+    const moved = moveUnreleased(changelog, version, date);
+    notes = moved.notes;
+    writeFileSync(CHANGELOG_PATH, moved.changelog);
+    manifest.version = version;
+    writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+  writeFileSync("RELEASE_NOTES.md", `${notes}\n`);
 
   const output = process.env.GITHUB_OUTPUT;
   if (output) {

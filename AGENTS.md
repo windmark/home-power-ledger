@@ -32,10 +32,12 @@ In `custom_components/home_power_ledger/`:
   - `patterns.py`: groups runs that look alike
   - `catalogue.py`: what common devices look like
   - `devices.py`: which pattern belongs to which device of the user, and what to ask
+  - `energy.py`: the energy of runs in each hour
   - `survey.py`: reads a file that the script for the laptop wrote
 - `discovery.py`: finds the sensors for the setup, and the metered devices
 - `coordinator.py`: reads the recorder, and makes the ledger and the report
 - `run_history.py`: reads the recorder for runs, keeps them and the devices, and reports the patterns
+- `device_energy.py`: writes the energy of devices to the statistics
 - `panel.py`, `websocket.py`: the page in the sidebar, and what it asks for
 - `frontend/panel.js`: the page. Plain JavaScript without a build, and without anything from the internet
 - `config_flow.py`: the settings, the import of a survey, and the guided test as a subentry flow
@@ -70,4 +72,10 @@ In `tests/`:
 
 ## Releases
 
-Each merge to `main` that changes `custom_components/` releases the next minor version after CI passes. For a patch or major release, set `version` in `manifest.json` in the pull request.
+`main` is protected, so a release is prepared in a pull request:
+
+1. For a minor version, do nothing here. For a patch or major version, set `version` in `manifest.json`.
+2. Run `git fetch --tags`, because the script needs all released versions. Then run `node scripts/release.mjs`. It sets the version and moves the notes in `CHANGELOG.md` below it.
+3. Commit both files. `RELEASE_NOTES.md` is not committed.
+
+After the merge and the checks, CI tags this version and publishes it. A merge that changes `custom_components/` without these steps cannot be released.

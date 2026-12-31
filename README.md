@@ -89,7 +89,17 @@ Good to know:
 - Each device exists once, so there is only one kettle. A hob can have several matches, one for each zone.
 - The phase is a hint. A kettle that was confirmed on L3 is not suggested on L1, but a hair dryer can change its socket.
 - Two or three uses make a device more certain. It works best while nothing else large is running.
+- A yes that was wrong: take the device out of the list and add it again.
 - The answers do not change the ledger yet. The energy of a found device is an estimate, and still a part of "unmapped".
+
+### Use the devices in Home Assistant
+
+- **Energy dashboard:** go to **Settings → Dashboards → Energy**, and add a device under **Individual devices**. It has the name from the page. Its energy is in the hours in which it ran, also for the time before you confirmed it.
+- **Cards and automations:** each device has a sensor such as **Kettle today**, with the energy of today, when it was last used, and how often today.
+
+A device is recognized when it has finished, and new runs are looked for every 15 minutes. So the numbers can be about 20 minutes late. There is no live power: at the start, a kettle and a hob look the same.
+
+If you add a device to the Energy dashboard, the ledger does not count it as measured.
 
 A device with a plug is taken off with its power sensor. If a plug measures only energy, its device can show up here too.
 
@@ -137,6 +147,7 @@ They change once a day, at 00:30, from the last 14 full days.
 - **Unmapped share:** the same, in % of what the house uses.
 - **Always on without a plug:** what runs all the time and has no plug, in W.
 - **Always on and unexplained:** what the tests leave of it. Its attributes list the circuits, the largest first. It does not reach 0, because the inverter needs some power too.
+- **{device} today**, for each device that was found: its energy today, and when it was last used.
 - **Questions about devices:** how many questions the page has for you. Its attributes tell for which devices, and how much all large loads use.
 - **Always on L1, L2 and L3:** what each phase draws all the time, with the plugs.
 - **One sensor for each test:** what it drew. Its attributes have the error, the phase, the time, your notes and what is not found yet.

@@ -2,16 +2,21 @@
 
 ## Unreleased
 
+## [0.5.0] - 2026-12-31
+
 ### Added
 
 - A page in the sidebar that finds your devices: tell it what you own, answer one question for each device, and see the last uses and their power.
 - "I am using it now" learns any device from a use, also one that is in no list or changes its socket.
+- The energy of each found device for the Energy dashboard, in the hours in which it ran, with up to 14 days before you confirmed it.
+- A sensor for each found device: its energy today, when it was last used, and how often today.
 
 ### Changed
 
 - Each device exists once, so a kettle is not suggested on two phases. Only a hob can have several matches.
 - Devices with a plug are not suggested any more.
 - The page replaces **Name a large load** in the settings. The sensor **Large loads to name** is now **Questions about devices**.
+- New runs are looked for every 15 minutes, not once a day.
 
 ## [0.4.2] - 2026-12-31
 
