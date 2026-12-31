@@ -21,6 +21,9 @@
       },
       "status": {
         "default": "mdi:progress-check"
+      },
+      "patterns_to_name": {
+        "default": "mdi:tag-search-outline"
       }
     }
   },

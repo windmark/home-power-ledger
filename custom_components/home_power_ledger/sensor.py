@@ -37,6 +37,7 @@ from .const import (
 )
 from .coordinator import LedgerConfigEntry, LedgerCoordinator, circuits
 from .core.ledger import Ledger
+from .run_history import RunHistory, summary
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,12 +124,14 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data
     has_phases = entry.options.get(CONF_PHASES, {}).get(CONF_PHASE_POWER)
-    sensors: list[LedgerEntity] = [
+    sensors: list[LedgerEntity | PatternsSensor] = [
         *(LedgerSensor(coordinator, d) for d in HOUSE),
         UnexplainedSensor(coordinator, UNEXPLAINED),
         *(PhaseSensor(coordinator, name) for name in PHASES if has_phases),
         *(CircuitSensor(coordinator, circuit) for circuit in circuits(entry)),
     ]
+    if coordinator.runs:
+        sensors.append(PatternsSensor(coordinator, coordinator.runs))
     registry = er.async_get(hass)
     current = {sensor.unique_id for sensor in sensors}
     # Of circuits that were removed, and of phases that are no longer set
@@ -145,11 +148,46 @@ class LedgerEntity(CoordinatorEntity[LedgerCoordinator], SensorEntity):
         super().__init__(coordinator)
         entry_id = coordinator.config_entry.entry_id
         self._attr_unique_id = f"{entry_id}_{key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry_id)},
-            name="Home Power Ledger",
-            entry_type=DeviceEntryType.SERVICE,
-        )
+        self._attr_device_info = _device(entry_id)
+
+
+def _device(entry_id: str) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry_id)},
+        name="Home Power Ledger",
+        entry_type=DeviceEntryType.SERVICE,
+    )
+
+
+class PatternsSensor(CoordinatorEntity[RunHistory], SensorEntity):
+    """How many patterns of large loads wait for a name."""
+
+    _attr_has_entity_name = True
+    entity_description = SensorEntityDescription(
+        key="patterns_to_name",
+        translation_key="patterns_to_name",
+        state_class=SensorStateClass.MEASUREMENT,
+    )
+    _unrecorded_attributes = frozenset({"patterns"})
+
+    def __init__(self, ledger: LedgerCoordinator, runs: RunHistory) -> None:
+        super().__init__(runs)
+        entry_id = ledger.config_entry.entry_id
+        self._attr_unique_id = f"{entry_id}_patterns_to_name"
+        self._attr_device_info = _device(entry_id)
+
+    @property
+    def native_value(self) -> int | None:
+        found = self.coordinator.data
+        return None if found is None else len(self.coordinator.to_name())
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        history = self.coordinator
+        return {
+            "large_loads": round(history.per_day(history.runs), 2),
+            "patterns": [summary(p) for p in history.to_name()],
+        }
 
 
 class LedgerSensor(LedgerEntity):

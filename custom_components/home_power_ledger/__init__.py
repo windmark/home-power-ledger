@@ -6,10 +6,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN
+from .const import CONF_HOUSE_POWER, DOMAIN
 from .coordinator import LedgerConfigEntry, LedgerCoordinator
+from .run_history import RunHistory, run_store
 from .services import async_setup_services
 
 PLATFORMS = (Platform.SENSOR,)
@@ -25,6 +27,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> bo
     coordinator = LedgerCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    if entry.options.get(CONF_HOUSE_POWER):
+        runs = coordinator.runs = RunHistory(hass, entry, coordinator)
+
+        async def find_runs(hass: HomeAssistant) -> None:
+            # The first time, it reads two weeks. Nothing has to wait for that.
+            entry.async_create_background_task(
+                hass, runs.async_refresh(), f"{DOMAIN} runs"
+            )
+
+        # The units of the sensors are known when their integrations have started.
+        entry.async_on_unload(async_at_started(hass, find_runs))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     # When the statistics of the last hour of the day are there.
     entry.async_on_unload(
@@ -42,3 +55,7 @@ async def _async_reload(hass: HomeAssistant, entry: LedgerConfigEntry) -> None:
 
 async def async_unload_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: LedgerConfigEntry) -> None:
+    await run_store(hass, entry).async_remove()

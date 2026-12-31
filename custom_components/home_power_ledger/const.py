@@ -38,3 +38,6 @@ CONF_ALWAYS_ON = "always_on"
 # From a survey
 CONF_GROUP = "group"
 CONF_NOTE = "note"
+
+SUBENTRY_PATTERN = "pattern"
+CONF_SHAPES = "shapes"

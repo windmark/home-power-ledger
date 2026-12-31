@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import state_changes_during_period
@@ -41,6 +41,9 @@ from .core.ledger import Circuit, Ledger, Series, make_ledger
 from .core.switching import Problem, Result, Samples, measure, shortest_wait
 from .discovery import device_name, metered_devices
 
+if TYPE_CHECKING:
+    from .run_history import RunHistory
+
 _LOGGER = logging.getLogger(__name__)
 
 type LedgerConfigEntry = ConfigEntry[LedgerCoordinator]
@@ -56,7 +59,7 @@ def hold_seconds(entry: ConfigEntry) -> int:
     return max(int(chosen), shortest_wait())
 
 
-def _by_phase(entry: ConfigEntry, key: str) -> dict[str, str]:
+def by_phase(entry: ConfigEntry, key: str) -> dict[str, str]:
     sensors = entry.options.get(CONF_PHASES, {}).get(key, [])
     return dict(zip(PHASES, sensors, strict=False))
 
@@ -68,6 +71,8 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         # The energy series of each metered device, with the name from the settings
         self._devices: dict[str, str] = {}
+        # Without the power of the house, there is nothing to look for.
+        self.runs: RunHistory | None = None
 
     @property
     def devices(self) -> dict[str, str]:
@@ -79,6 +84,8 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
 
     async def async_scheduled_refresh(self, _now: datetime) -> None:
         await self.async_refresh()
+        if self.runs:
+            await self.runs.async_refresh()
 
     async def _async_update_data(self) -> Ledger:
         options = self.config_entry.options
@@ -96,7 +103,7 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
         start = dt_util.start_of_local_day(today.date() - timedelta(days=days))
         house = options[CONF_HOUSE_ENERGY]
         energy = self._hourly({house, *devices}, start, today, "change")
-        phases = _by_phase(self.config_entry, CONF_PHASE_POWER)
+        phases = by_phase(self.config_entry, CONF_PHASE_POWER)
         house_power = options.get(CONF_HOUSE_POWER, "")
         power = self._hourly(
             {*phases.values(), house_power} - {""}, start, today, "mean"
@@ -163,7 +170,7 @@ class LedgerCoordinator(DataUpdateCoordinator[Ledger]):
         hold = hold_seconds(self.config_entry)
         start = off - timedelta(seconds=hold)
         end = min(end, (on or off) + timedelta(seconds=hold))
-        currents = _by_phase(self.config_entry, CONF_PHASE_CURRENT)
+        currents = by_phase(self.config_entry, CONF_PHASE_CURRENT)
         return measure(
             self._samples(self.config_entry.options[CONF_HOUSE_POWER], start, end),
             off.timestamp(),
