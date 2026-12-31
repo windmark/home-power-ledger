@@ -1,0 +1,24 @@
+{
+  "domain": "home_power_ledger",
+  "name": "Home Power Ledger",
+  "after_dependencies": [
+    "energy"
+  ],
+  "codeowners": [
+    "@windmark"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "recorder"
+  ],
+  "documentation": "https://github.com/windmark/home-power-ledger",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/windmark/home-power-ledger/issues",
+  "loggers": [
+    "custom_components.home_power_ledger"
+  ],
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

@@ -1,0 +1,14 @@
+get_results:
+
+measure_switch:
+  fields:
+    switched_off:
+      required: true
+      example: "2026-12-31 22:10:00"
+      selector:
+        datetime:
+    switched_on:
+      required: true
+      example: "2026-12-31 22:12:00"
+      selector:
+        datetime:

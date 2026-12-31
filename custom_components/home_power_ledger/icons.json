@@ -1,0 +1,35 @@
+{
+  "entity": {
+    "sensor": {
+      "unmapped_energy": {
+        "default": "mdi:help-circle-outline"
+      },
+      "unmapped_share": {
+        "default": "mdi:chart-donut"
+      },
+      "always_on": {
+        "default": "mdi:power-standby"
+      },
+      "always_on_unexplained": {
+        "default": "mdi:magnify"
+      },
+      "phase_always_on": {
+        "default": "mdi:sine-wave"
+      },
+      "circuit": {
+        "default": "mdi:fuse"
+      },
+      "status": {
+        "default": "mdi:progress-check"
+      }
+    }
+  },
+  "services": {
+    "get_results": {
+      "service": "mdi:book-open-variant"
+    },
+    "measure_switch": {
+      "service": "mdi:electric-switch"
+    }
+  }
+}

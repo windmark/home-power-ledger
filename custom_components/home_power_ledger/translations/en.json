@@ -1,0 +1,318 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Your house",
+        "description": "These sensors were found. Check them, and fill in what is missing.",
+        "data": {
+          "house_energy": "Energy meter of the whole house",
+          "house_power": "Power of the whole house"
+        },
+        "data_description": {
+          "house_energy": "The total that the house uses, not only what comes from the grid. With solar panels or a battery, these are different.",
+          "house_power": "Needed to test a circuit. The more often it updates, the better."
+        },
+        "sections": {
+          "phases": {
+            "name": "Phases",
+            "description": "Optional. They show which phase has the always-on load, and which phase a circuit is on. Select three sensors, in the order L1, L2, L3.",
+            "data": {
+              "phase_power": "Power of each phase",
+              "phase_current": "Current of each phase"
+            },
+            "data_description": {
+              "phase_power": "Of the grid connection. Hours in which solar panels or a battery feed the house are left out.",
+              "phase_current": "Used only to tell the phase of a tested circuit. Take sensors that update every few seconds."
+            }
+          },
+          "devices": {
+            "name": "Metered devices",
+            "data": {
+              "from_energy_dashboard": "Use the devices of the Energy dashboard",
+              "more_devices": "More devices",
+              "ignored_devices": "Devices to leave out"
+            },
+            "data_description": {
+              "from_energy_dashboard": "A device that you add there later counts here too."
+            }
+          },
+          "advanced": {
+            "name": "Calculation",
+            "data": {
+              "days": "Days to look back",
+              "hold": "Length of each step of a test"
+            },
+            "data_description": {
+              "hold": "How long you wait after you switch off, and again after you switch on. If your power sensor updates less than every 10 seconds, choose more."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "no_statistics": "This sensor has no long-term statistics as an energy total.",
+      "three_phases": "Select three different sensors for the phases, or none."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Your house",
+        "data": {
+          "house_energy": "Energy meter of the whole house",
+          "house_power": "Power of the whole house"
+        },
+        "data_description": {
+          "house_energy": "The total that the house uses, not only what comes from the grid. With solar panels or a battery, these are different.",
+          "house_power": "Needed to test a circuit. The more often it updates, the better."
+        },
+        "sections": {
+          "phases": {
+            "name": "Phases",
+            "description": "Optional. They show which phase has the always-on load, and which phase a circuit is on. Select three sensors, in the order L1, L2, L3.",
+            "data": {
+              "phase_power": "Power of each phase",
+              "phase_current": "Current of each phase"
+            },
+            "data_description": {
+              "phase_power": "Of the grid connection. Hours in which solar panels or a battery feed the house are left out.",
+              "phase_current": "Used only to tell the phase of a tested circuit. Take sensors that update every few seconds."
+            }
+          },
+          "devices": {
+            "name": "Metered devices",
+            "data": {
+              "from_energy_dashboard": "Use the devices of the Energy dashboard",
+              "more_devices": "More devices",
+              "ignored_devices": "Devices to leave out"
+            },
+            "data_description": {
+              "from_energy_dashboard": "A device that you add there later counts here too."
+            }
+          },
+          "advanced": {
+            "name": "Calculation",
+            "data": {
+              "days": "Days to look back",
+              "hold": "Length of each step of a test"
+            },
+            "data_description": {
+              "hold": "How long you wait after you switch off, and again after you switch on. If your power sensor updates less than every 10 seconds, choose more."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "no_statistics": "This sensor has no long-term statistics as an energy total.",
+      "three_phases": "Select three different sensors for the phases, or none."
+    }
+  },
+  "config_subentries": {
+    "circuit": {
+      "initiate_flow": {
+        "user": "Test a circuit or device",
+        "reconfigure": "Test again or change"
+      },
+      "entry_type": "Circuit or device",
+      "step": {
+        "user": {
+          "title": "What do you want to test?",
+          "description": "Do this when little else is switching, for example late in the evening. Leave a circuit alone if it powers Home Assistant, the network or something that must stay on.",
+          "data": {
+            "name": "Name",
+            "metered_devices": "Plugs on it that you meter already",
+            "part_of": "Part of"
+          },
+          "data_description": {
+            "name": "For example “Office” or “Kitchen sockets”.",
+            "metered_devices": "Their always-on load is taken off the result, so that it does not count twice.",
+            "part_of": "The tested circuit that this device is on, so that it does not count twice."
+          }
+        },
+        "method": {
+          "title": "Test {circuit}",
+          "description": "You need about {seconds} seconds for each of the two steps.",
+          "menu_options": {
+            "switch_off": "Switch it now, step by step",
+            "times": "I switched it before and know the times"
+          }
+        },
+        "reconfigure": {
+          "title": "{circuit}",
+          "menu_options": {
+            "switch_off": "Test again, step by step",
+            "times": "Test again with times from before",
+            "edit": "Change the name or what is on it"
+          }
+        },
+        "edit": {
+          "title": "Change it",
+          "data": {
+            "name": "Name",
+            "metered_devices": "Plugs on it that you meter already",
+            "part_of": "Part of"
+          },
+          "data_description": {
+            "metered_devices": "Their always-on load is taken off the result, so that it does not count twice.",
+            "part_of": "The tested circuit that this device is on, so that it does not count twice."
+          }
+        },
+        "switch_off": {
+          "title": "Switch off {circuit}",
+          "description": "It must have been on, without changes, for the last {seconds} seconds.\n\nSwitch it off now, and press **Submit** at the same moment."
+        },
+        "switch_on": {
+          "title": "Leave it off until {until}",
+          "description": "Then switch {circuit} on, and press **Submit** at the same moment."
+        },
+        "wait": {
+          "title": "Leave it on until {until}",
+          "description": "Then press **Submit** to see the result."
+        },
+        "times": {
+          "title": "When was it?",
+          "description": "The times must be right to about 5 seconds, and it must have been off for at least a minute. Home Assistant keeps the detailed history for some days only.",
+          "data": {
+            "switched_off": "Switched off at",
+            "switched_on": "Switched on at"
+          }
+        },
+        "result": {
+          "title": "{circuit}: {watts} W",
+          "description": "Exact to about ± {error} W. Phase: {phase}\n\nPress **Submit** to save it. If a device on it has not started again as before, wait and test again later."
+        }
+      },
+      "error": {
+        "too_short": "It was off for less than a minute. Switch it off again and press Submit.",
+        "no_data": "The power sensor of the house had no readings in this time.",
+        "unsteady": "Something else changed at the same time, so the result would be wrong. Try again.",
+        "wait_longer": "Not yet. Wait a little longer.",
+        "in_the_future": "The result is not there yet. Check the times, or wait a little."
+      },
+      "abort": {
+        "not_loaded": "Home Power Ledger is not running.",
+        "no_power_sensor": "Select a sensor for the power of the whole house in the settings first.",
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "unmapped_energy": {
+        "name": "Unmapped energy",
+        "state_attributes": {
+          "house": {
+            "name": "House"
+          },
+          "measured_by_plugs": {
+            "name": "Measured by plugs"
+          },
+          "found_by_tests": {
+            "name": "Found by tests"
+          }
+        }
+      },
+      "unmapped_share": {
+        "name": "Unmapped share"
+      },
+      "always_on": {
+        "name": "Always on without a plug",
+        "state_attributes": {
+          "measured_by_plugs": {
+            "name": "Measured by plugs"
+          }
+        }
+      },
+      "always_on_unexplained": {
+        "name": "Always on and unexplained",
+        "state_attributes": {
+          "found_by_tests": {
+            "name": "Found by tests"
+          }
+        }
+      },
+      "phase_always_on": {
+        "name": "Always on {phase}"
+      },
+      "circuit": {
+        "name": "{circuit}",
+        "state_attributes": {
+          "error": {
+            "name": "Error"
+          },
+          "phase": {
+            "name": "Phase"
+          },
+          "tested": {
+            "name": "Tested"
+          },
+          "without_plugs": {
+            "name": "Without its plugs"
+          }
+        }
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "ready": "Ready",
+          "collecting": "Collecting days"
+        },
+        "state_attributes": {
+          "days": {
+            "name": "Days"
+          },
+          "first_day": {
+            "name": "First day"
+          },
+          "last_day": {
+            "name": "Last day"
+          },
+          "phase_days": {
+            "name": "Days with phases"
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "get_results": {
+      "name": "Get results",
+      "description": "Returns the whole ledger: the energy per day, the always-on load by phase, each metered device and each tested circuit."
+    },
+    "measure_switch": {
+      "name": "Measure a switch",
+      "description": "Returns what a device or circuit draws, from two moments in the history. It saves nothing.",
+      "fields": {
+        "switched_off": {
+          "name": "Switched off at",
+          "description": "Right to about 5 seconds."
+        },
+        "switched_on": {
+          "name": "Switched on at",
+          "description": "At least one minute later."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Home Power Ledger is not running."
+    },
+    "no_power_sensor": {
+      "message": "Select a sensor for the power of the whole house in the settings first."
+    },
+    "in_the_future": {
+      "message": "The times must be in the past."
+    },
+    "too_short": {
+      "message": "It must be off for at least one minute, and on for one minute after that."
+    },
+    "no_data": {
+      "message": "The power sensor of the house had no readings in this time."
+    },
+    "unsteady": {
+      "message": "Something else changed at the same time, so there is no result."
+    }
+  }
+}
