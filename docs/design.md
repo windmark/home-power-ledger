@@ -97,7 +97,7 @@ The integration finds what comes back again and again among the loads without a 
 
 - A rise of 250 W or more starts a run. A fall ends the run that fits it best. If it fits none and is smaller than the last run, that device goes on with less: a new step.
 - The values between two levels tell the moment of the change. So the length of a run is more exact than the grid.
-- Plugs report up to 40 seconds later than the house. Each jump of a plug is moved to the moment when the house shows it. A short run that is left at such a moment does not count.
+- A plug and the house do not show a change at the same moment. In 430 jumps, one plug was usually 7 seconds earlier than the house and another one about the same, and 8 jumps were more than 10 seconds late. So the inverter is often the slower one, and better plugs would not help. Each jump of a plug is moved to the moment when the house shows it, up to 40 seconds. A short run that is left at such a moment does not count.
 - For 40 seconds before and after a change, a plug and the house can still disagree. In this time, the rest does not fall below what the house drew for most of the 15 minutes before and after. In an earlier version, such a dip made a run of 12 kWh. Elsewhere, a pause of a device is real.
 - A run of more than 30 minutes counts only if the power stays above what it was before.
 - If the house draws clearly less than the devices that should be on, one of them is off, and its run ends.
@@ -110,9 +110,17 @@ The integration finds what comes back again and again among the loads without a 
 - A run without a phase joins the nearest pattern. It cannot connect two phases.
 - A coffee machine that is still warm leaves out its first step. Such runs count for the same device if at least a third of them come within an hour after a full run.
 
-**Suggestions** (`core/catalogue.py`). A list of 25 kinds of devices with ranges that were written by hand. Two hints count extra: runs of 30, 60, 90 seconds point to a timer, and a first step with more watts to something that heats up. These two were added after a test with one microwave and one coffee machine, so they are not proven for others.
+**Kinds of devices** (`core/catalogue.py`). A list of 25 kinds with ranges that were written by hand. Two hints count extra: runs of 30, 60, 90 seconds point to a timer, and a first step with more watts to something that heats up. These two were added after a test with one microwave and one coffee machine, so they are not proven for others.
 
-**What is kept.** The recorder deletes the readings after some days, so the runs are kept for 60 days. With other sensors or a new plug, all runs are found again from what the recorder still has.
+**Devices** (`core/devices.py`). The user says what is in the home, because a list of guesses for each pattern was too much to work through, and had one kettle on two phases.
+
+- Each device gets the one pattern that fits it best, and no pattern goes to two devices. Only a hob has several. With the runs of the house, the kettle, the oven, the microwave and the coffee machine then each got a pattern that fits. The oven is confirmed.
+- A device that is not in the list gets no question. It is learned from a use.
+- The phase is a hint. It has to be the same for a device with a fixed place. For others, and for all that are not in the list, it can change. Without the phase, the dishwasher and the washing machine were found as well as with it.
+- After an answer, another pattern is asked about only if it is close (15 % of the watts), never at the same time as a known run, and uses at least 0.02 kWh a day.
+- The page tells what somebody would notice, for example "2 to 5 minutes, 3 times a day", and not watts or phases.
+
+**What is kept.** The recorder deletes the readings after some days, so the runs are kept for 60 days, and up to three curves for each device. With other sensors or a new plug, all runs are found again from what the recorder still has.
 
 **How good it is.** Replayed with 13 days of the house, with plugs that were hidden from the method:
 
@@ -140,7 +148,6 @@ The integration finds what comes back again and again among the loads without a 
 
 ## Next
 
-- Learn a device from uses that somebody shows: "I am using the coffee machine now".
 - Give a named load its own line in the ledger, after the proof above.
 
 One idea was dropped after a look at the data: links to what Home Assistant knows, for example the state of a television. The best one explained 0.16 kWh a day.

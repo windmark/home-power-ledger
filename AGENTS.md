@@ -30,12 +30,15 @@ In `custom_components/home_power_ledger/`:
   - `switching.py`: what a circuit draws, from switching it off and on
   - `runs.py`: finds the runs of large loads, with their steps
   - `patterns.py`: groups runs that look alike
-  - `catalogue.py`: what common devices look like, to suggest names
+  - `catalogue.py`: what common devices look like
+  - `devices.py`: which pattern belongs to which device of the user, and what to ask
   - `survey.py`: reads a file that the script for the laptop wrote
 - `discovery.py`: finds the sensors for the setup, and the metered devices
 - `coordinator.py`: reads the recorder, and makes the ledger and the report
-- `run_history.py`: reads the recorder for runs, keeps them, and reports the patterns
-- `config_flow.py`: the settings, the import of a survey, and the guided test and the names of large loads as subentry flows
+- `run_history.py`: reads the recorder for runs, keeps them and the devices, and reports the patterns
+- `panel.py`, `websocket.py`: the page in the sidebar, and what it asks for
+- `frontend/panel.js`: the page. Plain JavaScript without a build, and without anything from the internet
+- `config_flow.py`: the settings, the import of a survey, and the guided test as a subentry flow
 - `sensor.py`, `services.py`, `diagnostics.py`: the results
 - `translations/en.json`: all texts of the integration
 
@@ -48,7 +51,7 @@ In `tests/`:
 
 - `home.py`, `kitchen.py`: a made-up home with a known answer
 - `core/`: the method, without Home Assistant
-- `test_large_loads.py`: the patterns, from the recorder to a name
+- `test_large_loads.py`: the patterns, from the recorder to an answer on the page
 - `test_circuit_test.py`: the guided test, as the user sees it
 - `test_record_survey.py`: the script for the laptop, against a pretended inverter and in a real terminal
 - `test_repository.py`: rules of this file that a test can check
@@ -56,7 +59,7 @@ In `tests/`:
 ## Rules
 
 1. The ledger always adds up. Never hide the unmapped part, and never spread it over known devices.
-2. Do not store what can be calculated. Only the result of a test and the runs of large loads are stored, because the recorder deletes the readings behind them. A survey file keeps all readings.
+2. Do not store what can be calculated. Only the result of a test, the runs of large loads and what the user said about them are stored, because the recorder deletes the readings behind them. A survey file keeps all readings.
 3. No result is better than a wrong one. A test with a disturbance gives none, or is marked as not confirmed.
 4. The integration only reads. It must not switch anything.
 5. Watts come from the power sensor of the house. The current of a phase only tells which phase it is.
