@@ -43,7 +43,7 @@ KEEP = timedelta(days=60)
 SETTLED = timedelta(minutes=2)
 PART = timedelta(days=1)
 # A higher number finds all runs again, for a better method.
-METHOD = 1
+METHOD = 2
 # Less is not worth a question.
 ASK_FROM_KWH = 0.05
 LAST_RUNS = 5
