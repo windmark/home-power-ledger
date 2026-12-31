@@ -8,7 +8,7 @@ measure_switch:
       selector:
         datetime:
     switched_on:
-      required: true
+      required: false
       example: "2026-12-31 22:12:00"
       selector:
         datetime:

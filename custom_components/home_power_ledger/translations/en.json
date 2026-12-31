@@ -111,20 +111,27 @@
       },
       "survey": {
         "title": "Import a survey",
-        "description": "For tests that you recorded with a laptop while Home Assistant was off.",
+        "description": "For tests that you recorded with a laptop while Home Assistant was off. Keep the file: it has more than this integration stores.",
         "data": {
           "file": "The file from the laptop"
         },
         "data_description": {
-          "file": "Its name starts with “survey” and ends with “.jsonl”."
+          "file": "“survey.jsonl”, or the name that you gave it."
         }
       },
       "tests": {
         "title": "What was found",
-        "description": "Without a result: {without_result}\n\nA circuit that has the same name already gets the new result. If there are metered plugs on a circuit, open it afterwards and select them.",
+        "description": "Together the circuits drew {sum} W. The load that is always on without a plug is {always_on} W. If they drew much more, something was on that is not on at night.\n\nTested at once = sum of its circuits: {checks}\n\nWithout a result: {without_result}\n\nLines that could not be read: {damaged}",
         "data": {
           "tests": "Circuits to save"
+        },
+        "data_description": {
+          "tests": "“→” shows what came back, if it was not the same. “(?)” is a result that no second step confirmed. A circuit is not selected if its saved test is newer."
         }
+      },
+      "plugs": {
+        "title": "Plugs on the circuits",
+        "description": "These plugs measure a load that is always on. On which circuit was each of them during the test? It then does not count twice.\n\nLeave it empty if the plug was unplugged, or if its circuit was not tested."
       }
     },
     "error": {
@@ -132,6 +139,9 @@
       "three_phases": "Select three different sensors for the phases, or none.",
       "not_a_survey": "This file is not a survey of Home Power Ledger.",
       "no_results": "No test in this file has a result."
+    },
+    "abort": {
+      "not_loaded": "Home Power Ledger is not running."
     }
   },
   "config_subentries": {
@@ -148,12 +158,14 @@
           "data": {
             "name": "Name",
             "metered_devices": "Plugs on it that you meter already",
-            "part_of": "Part of"
+            "part_of": "Part of",
+            "always_on": "Always on"
           },
           "data_description": {
             "name": "For example “Office” or “Kitchen sockets”.",
             "metered_devices": "Their always-on load is taken off the result, so that it does not count twice.",
-            "part_of": "The tested circuit that this device is on, so that it does not count twice."
+            "part_of": "The tested circuit that this device is on, so that it does not count twice.",
+            "always_on": "Turn it off for something that only happened to run, such as lights. The test then tells its power, but it does not count as energy."
           }
         },
         "method": {
@@ -177,11 +189,17 @@
           "data": {
             "name": "Name",
             "metered_devices": "Plugs on it that you meter already",
-            "part_of": "Part of"
+            "part_of": "Part of",
+            "always_on": "Always on",
+            "watts": "Power",
+            "phase": "Phase"
           },
           "data_description": {
             "metered_devices": "Their always-on load is taken off the result, so that it does not count twice.",
-            "part_of": "The tested circuit that this device is on, so that it does not count twice."
+            "part_of": "The tested circuit that this device is on, so that it does not count twice.",
+            "always_on": "Turn it off for something that only happened to run, such as lights. The test then tells its power, but it does not count as energy.",
+            "watts": "Correct it only if you know better than the test.",
+            "phase": "If you know it from the meter cabinet."
           }
         },
         "switch_off": {
@@ -206,7 +224,11 @@
         },
         "result": {
           "title": "{circuit}: {watts} W",
-          "description": "Exact to about ± {error} W. Phase: {phase}\n\nPress **Submit** to save it. If a device on it has not started again as before, wait and test again later."
+          "description": "Exact to about ± {error} W. Phase: {phase}\n\nPress **Submit** to save it."
+        },
+        "not_confirmed": {
+          "title": "{circuit}: {watts} W, not confirmed",
+          "description": "It drew {watts} W (± {error} W) when you switched it off, but {after} W came back after you switched it on. Phase: {phase}\n\nThat is normal if a device does not start again by itself, or draws less at first. If not, something else changed at the same time: close this and test again.\n\nPress **Submit** to save the {watts} W."
         }
       },
       "error": {
@@ -255,6 +277,9 @@
         "state_attributes": {
           "found_by_tests": {
             "name": "Found by tests"
+          },
+          "circuits": {
+            "name": "Circuits"
           }
         }
       },
@@ -275,6 +300,21 @@
           },
           "without_plugs": {
             "name": "Without its plugs"
+          },
+          "not_found_yet": {
+            "name": "Not found yet"
+          },
+          "confirmed": {
+            "name": "Confirmed"
+          },
+          "after": {
+            "name": "After it was switched on"
+          },
+          "group": {
+            "name": "Group"
+          },
+          "note": {
+            "name": "Note"
           }
         }
       },
@@ -282,7 +322,8 @@
         "name": "Status",
         "state": {
           "ready": "Ready",
-          "collecting": "Collecting days"
+          "collecting": "Collecting days",
+          "too_much_tested": "Tests add up to too much"
         },
         "state_attributes": {
           "days": {
@@ -316,7 +357,7 @@
         },
         "switched_on": {
           "name": "Switched on at",
-          "description": "At least one minute later."
+          "description": "At least one minute later. Leave it out to look only at the moment of switching off."
         }
       }
     }
@@ -332,7 +373,7 @@
       "message": "The times must be in the past."
     },
     "too_short": {
-      "message": "It must be off for at least one minute, and on for one minute after that."
+      "message": "It must be off for at least one minute, and then on for one minute."
     },
     "no_data": {
       "message": "The power sensor of the house had no readings in this time."

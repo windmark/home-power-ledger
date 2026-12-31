@@ -21,7 +21,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
+    CONF_AFTER,
+    CONF_CONFIRMED,
     CONF_ERROR,
+    CONF_GROUP,
+    CONF_NOTE,
+    CONF_PART_OF,
     CONF_PHASE,
     CONF_PHASE_POWER,
     CONF_PHASES,
@@ -83,17 +88,18 @@ HOUSE = (
         details=lambda x: {"measured_by_plugs": _round(x.always_on_measured)},
     ),
     LedgerDescription(
-        **_watts("always_on_unexplained"),
-        value=lambda x: x.always_on_unexplained,
-        details=lambda x: {"found_by_tests": _round(x.always_on_tested)},
-    ),
-    LedgerDescription(
         key="status",
         translation_key="status",
         device_class=SensorDeviceClass.ENUM,
-        options=["ready", "collecting"],
+        options=["ready", "collecting", "too_much_tested"],
         entity_category=EntityCategory.DIAGNOSTIC,
-        value=lambda x: "ready" if x.ready else "collecting",
+        value=lambda x: (
+            "too_much_tested"
+            if x.too_much_tested
+            else "ready"
+            if x.ready
+            else "collecting"
+        ),
         details=lambda x: {
             "days": x.days,
             "first_day": x.first_day,
@@ -101,6 +107,12 @@ HOUSE = (
             "phase_days": x.phase_days,
         },
     ),
+)
+
+UNEXPLAINED = LedgerDescription(
+    **_watts("always_on_unexplained"),
+    value=lambda x: x.always_on_unexplained,
+    details=lambda x: {"found_by_tests": _round(x.always_on_tested)},
 )
 
 
@@ -113,6 +125,7 @@ async def async_setup_entry(
     has_phases = entry.options.get(CONF_PHASES, {}).get(CONF_PHASE_POWER)
     sensors: list[LedgerEntity] = [
         *(LedgerSensor(coordinator, d) for d in HOUSE),
+        UnexplainedSensor(coordinator, UNEXPLAINED),
         *(PhaseSensor(coordinator, name) for name in PHASES if has_phases),
         *(CircuitSensor(coordinator, circuit) for circuit in circuits(entry)),
     ]
@@ -159,6 +172,27 @@ class LedgerSensor(LedgerEntity):
         return self.entity_description.details(self.coordinator.data)
 
 
+class UnexplainedSensor(LedgerSensor):
+    """What the tests leave of the always-on load, with what they found."""
+
+    @property
+    def extra_state_attributes(self) -> Mapping[str, Any]:
+        found = self.coordinator.data.circuits
+        ranked = sorted(
+            circuits(self.coordinator.config_entry),
+            key=lambda c: found.get(c.subentry_id, 0.0),
+            reverse=True,
+        )
+        return {
+            **super().extra_state_attributes,
+            "circuits": {
+                c.title: round(found.get(c.subentry_id, 0.0))
+                for c in ranked
+                if not c.data.get(CONF_PART_OF)
+            },
+        }
+
+
 class PhaseSensor(LedgerEntity):
     """What a phase draws all the time, with the metered devices."""
 
@@ -190,10 +224,16 @@ class CircuitSensor(LedgerEntity):
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
-        own = self.coordinator.data.circuits.get(self._circuit.subentry_id)
-        return {
-            "error": self._circuit.data[CONF_ERROR],
-            "phase": self._circuit.data[CONF_PHASE],
-            "tested": self._circuit.data[CONF_TESTED],
-            "without_plugs": _round(own),
+        ledger, circuit = self.coordinator.data, self._circuit
+        details = {
+            "error": circuit.data[CONF_ERROR],
+            "phase": circuit.data[CONF_PHASE],
+            "tested": circuit.data[CONF_TESTED],
+            "without_plugs": _round(ledger.circuits.get(circuit.subentry_id)),
+            "not_found_yet": _round(ledger.circuits_left.get(circuit.subentry_id)),
+            **{
+                key: circuit.data.get(key)
+                for key in (CONF_CONFIRMED, CONF_AFTER, CONF_GROUP, CONF_NOTE)
+            },
         }
+        return {key: value for key, value in details.items() if value not in (None, "")}

@@ -10,9 +10,11 @@ import pytest
 from homeassistant.data_entry_flow import FlowResultType
 
 from tests.conftest import FREEZER, OPTIONS, record_home, set_up
-from tests.core.test_survey import HEADER, survey
+from tests.core.test_survey import HEADER, line, survey
 
 FLOW = "custom_components.home_power_ledger.config_flow"
+PLUG = "Freezer (50 W)"
+UNEXPLAINED = "sensor.home_power_ledger_always_on_and_unexplained"
 
 
 @pytest.fixture
@@ -45,25 +47,76 @@ async def submit(hass, result, data):
     return await hass.config_entries.options.async_configure(result["flow_id"], data)
 
 
+async def import_survey(hass, entry, upload, lines, circuits, plugs):
+    with upload(lines):
+        result = await submit(hass, await start(hass, entry), {"file": "a" * 32})
+    result = await submit(hass, result, {"tests": circuits})
+    if circuits:
+        assert result["step_id"] == "plugs"
+        result = await submit(hass, result, plugs)
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    return {s.title: s.data for s in entry.subentries.values()}
+
+
 async def test_adds_new_circuits_and_updates_known_ones(home, upload):
     await record_home(home)
-    entry = await set_up(
-        home,
-        subentries=[("Cellar", {"watts": 90.0, "metered_devices": [FREEZER]})],
+    entry = await set_up(home, subentries=[("Cellar", {"watts": 90.0, "phase": "L1"})])
+    found = await import_survey(
+        home, entry, upload, survey(), ["Office", "Cellar"], {PLUG: "Office"}
     )
-    with upload(survey()):
-        result = await submit(home, await start(home, entry), {"file": "a" * 32})
-    assert result["step_id"] == "tests"
-    result = await submit(home, result, {"tests": ["Office", "Cellar"]})
-    await home.async_block_till_done()
-    assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == OPTIONS
-    found = {s.title: s.data for s in entry.subentries.values()}
     assert found["Office"]["watts"] == pytest.approx(120)
     assert found["Office"]["phase"] == "L2"
+    assert found["Office"]["note"] == "printer"
+    assert found["Office"]["metered_devices"] == [FREEZER]
     assert found["Cellar"]["watts"] == pytest.approx(40)
-    assert found["Cellar"]["metered_devices"] == [FREEZER]
-    assert float(home.states.get("sensor.home_power_ledger_office").state) == 120
+    state = home.states.get("sensor.home_power_ledger_office")
+    assert float(state.state) == 120
+    assert state.attributes["group"] == "RCD 1"
+    state = home.states.get(UNEXPLAINED)
+    assert float(state.state) == pytest.approx(200 - 70 - 40)
+    assert state.attributes["circuits"] == {"Office": 70, "Cellar": 40}
+
+
+async def test_import_twice(home, upload):
+    """The office has a new name since. The plug is known already."""
+    await record_home(home)
+    entry = await set_up(home)
+    chosen = ["Office"]
+    await import_survey(home, entry, upload, survey(), chosen, {PLUG: "Office"})
+    (circuit,) = entry.subentries.values()
+    home.config_entries.async_update_subentry(entry, circuit, title="Study")
+    await home.async_block_till_done()
+    with upload(survey()):
+        result = await submit(home, await start(home, entry), {"file": "a" * 32})
+    result = await submit(home, result, {"tests": chosen})
+    (field,) = result["data_schema"].schema
+    assert field.description == {"suggested_value": "Office"}
+    await submit(home, result, {PLUG: "Office"})
+    (circuit,) = entry.subentries.values()
+    assert circuit.title == "Study"
+
+
+async def test_an_older_test_is_not_selected(home, upload):
+    await record_home(home)
+    saved = {"watts": 90.0, "tested": "2026-12-31T20:00:00+01:00"}
+    entry = await set_up(home, subentries=[("Office", saved)])
+    with upload(survey()):
+        result = await submit(home, await start(home, entry), {"file": "a" * 32})
+    (field,) = result["data_schema"].schema
+    assert field.default() == ["Cellar"]
+
+
+async def test_more_than_the_always_on_load_is_not_always_on(home, upload):
+    """An oven that ran during the test."""
+    await record_home(home)
+    entry = await set_up(home)
+    lines = [text.replace('"house": 2', '"house": 9') for text in survey()]
+    found = await import_survey(home, entry, upload, lines, ["Office"], {})
+    assert found["Office"]["watts"] == pytest.approx(820)
+    assert not found["Office"]["always_on"]
+    assert entry.runtime_data.data.tested == 0
 
 
 async def test_with_a_real_upload(home, hass_client):
@@ -78,13 +131,24 @@ async def test_with_a_real_upload(home, hass_client):
     assert result["step_id"] == "tests"
 
 
-async def test_only_what_was_chosen_and_has_a_result(home, upload):
+async def test_what_the_user_is_told(home, upload):
     await record_home(home)
     entry = await set_up(home)
-    # The connection was lost during the test of the cellar.
-    with upload(survey(*range(300, 340, 5))):
+    lines = [
+        # The connection was lost during the test of the cellar.
+        *survey(*range(315, 340, 5)),
+        line(t=480, switch="off", name="all", check=True),
+        '{"t": 60',
+    ]
+    with upload(lines):
         result = await submit(home, await start(home, entry), {"file": "a" * 32})
-    assert result["description_placeholders"]["without_result"] == "Cellar"
+    assert result["description_placeholders"] == {
+        "sum": "120",
+        "always_on": "200",
+        "checks": "all: 0 W ± 2 W (?) = 120 W",
+        "without_result": "Cellar",
+        "damaged": "1",
+    }
     await submit(home, result, {"tests": []})
     assert not entry.subentries
 
@@ -103,3 +167,12 @@ async def test_files_that_do_not_help(home, upload, lines, errors):
     with upload(lines):
         result = await submit(home, await start(home, entry), {"file": "a" * 32})
     assert result["errors"] == errors
+
+
+async def test_needs_a_running_integration(home, upload):
+    await record_home(home)
+    entry = await set_up(home)
+    await home.config_entries.async_unload(entry.entry_id)
+    with upload(survey()):
+        result = await submit(home, await start(home, entry), {"file": "a" * 32})
+    assert result["reason"] == "not_loaded"

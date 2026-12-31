@@ -49,8 +49,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         coordinator = _coordinator(hass)
         if not coordinator.config_entry.options.get(CONF_HOUSE_POWER):
             raise _error("no_power_sensor")
-        off, on = (dt_util.as_utc(call.data[key]) for key in (ATTR_OFF, ATTR_ON))
-        if on > dt_util.utcnow():
+        off = dt_util.as_utc(call.data[ATTR_OFF])
+        on = dt_util.as_utc(call.data[ATTR_ON]) if ATTR_ON in call.data else None
+        if (on or off) > dt_util.utcnow():
             raise _error("in_the_future")
         result = await coordinator.async_measure(off, on)
         if isinstance(result, Problem):
@@ -59,6 +60,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
             "watts": round(result.watts, 1),
             "error": round(result.error, 1),
             "phase": result.phase,
+            "confirmed": result.confirmed,
+            "after": None if result.after is None else round(result.after, 1),
         }
 
     hass.services.async_register(
@@ -73,7 +76,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         "measure_switch",
         measure_switch,
         schema=vol.Schema(
-            {vol.Required(ATTR_OFF): cv.datetime, vol.Required(ATTR_ON): cv.datetime}
+            {vol.Required(ATTR_OFF): cv.datetime, vol.Optional(ATTR_ON): cv.datetime}
         ),
         supports_response=SupportsResponse.ONLY,
     )
