@@ -203,6 +203,16 @@ def _closed(on: Sequence[_Open], fall: float, left: float) -> Collection[_Open]:
     return [min(on, key=lambda o: abs(o.watts - fall))]
 
 
+def without_plugs(
+    house: Samples, plugs: Collection[Samples], start: float, end: float
+) -> tuple[list[float], list[list[float]]]:
+    """What no plug measures, and each plug, on the grid."""
+    power = _filled(on_grid(house, start, end), SHORT_GAP // GRID)
+    metered = [_of_plug(on_grid(_in_time(p, power, start), start, end)) for p in plugs]
+    left = [x - sum(p[i] for p in metered) for i, x in enumerate(power)]
+    return _without_dips(left, metered), metered
+
+
 def find_runs(
     house: Samples,
     plugs: Collection[Samples],
@@ -211,10 +221,7 @@ def find_runs(
     end: float,
 ) -> list[Run]:
     """The runs that start and end in this time."""
-    power = _filled(on_grid(house, start, end), SHORT_GAP // GRID)
-    metered = [_of_plug(on_grid(_in_time(p, power, start), start, end)) for p in plugs]
-    left = [x - sum(p[i] for p in metered) for i, x in enumerate(power)]
-    rest = _without_dips(left, metered)
+    rest, metered = without_plugs(house, plugs, start, end)
     amps = {name: on_grid(samples, start, end) for name, samples in currents.items()}
     low = _low(rest)
     found = []
