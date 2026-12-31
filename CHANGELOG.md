@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.7.0] - 2026-12-31
+
 ### Added
 
 - Correct a single use: tap its dot, and say which device it was. The energy moves too, and it can be undone.
