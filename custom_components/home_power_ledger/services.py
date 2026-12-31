@@ -20,7 +20,9 @@ from homeassistant.util.json import JsonObjectType, json_loads_object
 from .const import CONF_HOUSE_POWER, DOMAIN
 from .coordinator import LedgerCoordinator, report
 from .core.switching import Problem
+from .run_history import patterns_report
 
+ATTR_ALL_RUNS = "all_runs"
 ATTR_OFF = "switched_off"
 ATTR_ON = "switched_on"
 
@@ -39,10 +41,15 @@ def _error(key: str) -> ServiceValidationError:
 
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
-    async def get_results(_call: ServiceCall) -> ServiceResponse:
-        result: JsonObjectType = json_loads_object(
-            json_dumps(report(_coordinator(hass)))
-        )
+    async def get_results(call: ServiceCall) -> ServiceResponse:
+        coordinator = _coordinator(hass)
+        found = report(coordinator)
+        if coordinator.runs:
+            await coordinator.runs.async_refresh()
+            found["large_loads"] = patterns_report(
+                coordinator.runs, call.data[ATTR_ALL_RUNS]
+            )
+        result: JsonObjectType = json_loads_object(json_dumps(found))
         return result
 
     async def measure_switch(call: ServiceCall) -> ServiceResponse:
@@ -68,7 +75,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "get_results",
         get_results,
-        schema=vol.Schema({}),
+        schema=vol.Schema({vol.Optional(ATTR_ALL_RUNS, default=False): cv.boolean}),
         supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(

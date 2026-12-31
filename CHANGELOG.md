@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Large loads without a plug: the integration finds runs that look alike, suggests what they could be, and lets you name them.
+- A sensor that shows how many large loads have no name yet.
+- `get_results` returns the patterns with reasons and an explanation for language models, and on request each single run.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added

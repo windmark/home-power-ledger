@@ -1,4 +1,10 @@
 get_results:
+  fields:
+    all_runs:
+      required: false
+      default: false
+      selector:
+        boolean:
 
 measure_switch:
   fields:

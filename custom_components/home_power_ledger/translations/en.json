@@ -243,6 +243,46 @@
         "no_power_sensor": "Select a sensor for the power of the whole house in the settings first.",
         "reconfigure_successful": "Saved."
       }
+    },
+    "pattern": {
+      "initiate_flow": {
+        "user": "Name a large load",
+        "reconfigure": "Change the name"
+      },
+      "entry_type": "Large load",
+      "step": {
+        "user": {
+          "title": "Which one do you recognize?",
+          "description": "These loads of 250 W and more came back again and again in the last {days} days, and no plug measures them. Those that use the most come first. The names are guesses.\n\nIf you do not recognize any, close this. Nothing is lost.",
+          "data": {
+            "pattern": "Large loads"
+          }
+        },
+        "name": {
+          "title": "{summary}",
+          "description": "It ran {runs} times and uses about {energy} kWh a day.\n\nMost often: {hours}\n\nLast times: {last}\n\nIt could be:\n{suggestions}\n\nThe name does not change the ledger yet.",
+          "data": {
+            "name": "What is it?"
+          },
+          "data_description": {
+            "name": "Select a name or type another one. Take the same name for two patterns of one device."
+          }
+        },
+        "reconfigure": {
+          "title": "Change the name",
+          "data": {
+            "name": "Name"
+          }
+        }
+      },
+      "abort": {
+        "not_loaded": "Home Power Ledger is not running.",
+        "no_power_sensor": "Select a sensor for the power of the whole house in the settings first.",
+        "not_ready": "The history is still being read. Try again in a few minutes.",
+        "no_patterns": "No large load came back often enough yet. It must run at least 4 times on 2 days.",
+        "added": "Added to the load with this name.",
+        "reconfigure_successful": "Saved."
+      }
     }
   },
   "entity": {
@@ -339,13 +379,30 @@
             "name": "Days with phases"
           }
         }
+      },
+      "patterns_to_name": {
+        "name": "Large loads to name",
+        "state_attributes": {
+          "large_loads": {
+            "name": "All large loads in kWh per day"
+          },
+          "patterns": {
+            "name": "Patterns"
+          }
+        }
       }
     }
   },
   "services": {
     "get_results": {
       "name": "Get results",
-      "description": "Returns the whole ledger: the energy per day, the always-on load by phase, each metered device and each tested circuit."
+      "description": "Returns the whole ledger: the energy per day, the always-on load by phase, each metered device, each tested circuit, and the patterns of large loads. A language model can read it too: it explains itself.",
+      "fields": {
+        "all_runs": {
+          "name": "All runs",
+          "description": "Also returns each single run of a large load, with its steps."
+        }
+      }
     },
     "measure_switch": {
       "name": "Measure a switch",

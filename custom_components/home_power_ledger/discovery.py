@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
 from homeassistant.components.energy.data import async_get_manager
@@ -184,3 +184,32 @@ def device_name(hass: HomeAssistant, statistic: str) -> str:
     if not state:
         return statistic
     return re.sub(r"\s+(total\s+)?energy$", "", state.name, flags=re.IGNORECASE)
+
+
+async def power_sensors(
+    hass: HomeAssistant, devices: Collection[str]
+) -> dict[str, str | None]:
+    """The power of each metered device, by its energy series. The Energy dashboard
+    can know it. If not, it is on the same device."""
+    rates = {
+        device["stat_consumption"]: device.get("stat_rate")
+        for device in (await _energy_settings(hass)).get("device_consumption", [])
+    }
+    # The registry knows a sensor before its integration has started.
+    registry = er.async_get(hass)
+    found = {}
+    for energy in devices:
+        entry = registry.async_get(energy)
+        beside = [
+            e.entity_id
+            for e in er.async_entries_for_device(
+                registry, (entry and entry.device_id) or ""
+            )
+            if e.domain == Platform.SENSOR
+            and (e.device_class or e.original_device_class) == SensorDeviceClass.POWER
+        ]
+        # A device with several sensors has the main one with the shortest name.
+        found[energy] = rates.get(energy) or min(
+            beside, key=lambda s: (len(s), s), default=None
+        )
+    return found
