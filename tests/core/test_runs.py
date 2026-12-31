@@ -116,10 +116,20 @@ def test_a_late_plug_does_not_change_what_comes_after():
     assert run.seconds == pytest.approx(28, abs=2)
 
 
-def test_a_short_dip_is_no_run():
-    start = at(30, "09:00")
-    house = [(START, 600.0), (start, 0.0), (start + 40, 600.0)]
-    assert runs([], house=house) == []
+@pytest.mark.parametrize("later", (45, 70, 87, 100, 200))
+def test_plugs_that_disagree_with_the_house(later):
+    """A washing machine stops, and soon after it a dishwasher starts to heat. The
+    first plug is late, the second one early."""
+    first, second = at(30, "09:00"), at(30, "09:00") + later
+    house = [
+        (START, 2600.0),
+        (first, 600.0),
+        (second, 3400.0),
+        (second + 60, 600.0),
+    ]
+    late = [(START, 2000.0), (first + 25, 0.0)]
+    early = [(START, 0.0), (second - 15, 2800.0), (second + 70, 0.0)]
+    assert runs([], [late, early], house=house) == []
 
 
 def test_pulses_that_were_there_from_the_start():
@@ -168,3 +178,22 @@ def test_a_plug_that_is_gone_while_its_device_is_off():
     uses = [(at(30, "09:00"), MICROWAVE, "L3")]
     plug = [(START, 0.0), (at(30, "08:30"), nan)]
     assert len(runs(uses, [plug])) == 1
+
+
+def test_a_load_that_went_off_lowers_the_base():
+    start = at(30, "09:00")
+    house = [(START, 900.0), (start, 300.0), (start + 40, 600.0), (start + 100, 300.0)]
+    (run,) = runs([], house=house)
+    assert run.steps[0].watts == pytest.approx(300)
+
+
+def test_what_is_always_on_and_stops_for_a_moment_is_no_long_run():
+    start = at(30, "08:40")
+    house = [(START, 700.0), (start, 200.0), (start + 60, 700.0)]
+    house += [(start + 3000, 200.0)]
+    assert runs([], house=house) == []
+
+
+def test_a_long_run():
+    (run,) = runs([(at(30, "08:40"), ((500.0, 3000.0),), "L2")])
+    assert run.seconds == pytest.approx(3000, abs=3)
