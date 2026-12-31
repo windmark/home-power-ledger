@@ -78,6 +78,11 @@ def test_what_is_not_always_on_does_not_count_as_energy():
     result = ledger(circuits=[replace(oven, always_on=False)])
     assert result.tested == 0
     assert not result.too_much_tested
+    # A clock on it is always on.
+    clock = Circuit("b", "Clock", 5, (), "a")
+    result = ledger(circuits=[replace(oven, always_on=False), clock])
+    assert result.always_on_tested == 5
+    assert result.circuits_left == {}
 
 
 def test_a_device_on_a_tested_circuit_counts_once():

@@ -50,7 +50,7 @@ def test_reads_all_tests():
     assert found.damaged == 0
     assert isinstance(office.result, Result)
     assert isinstance(cellar.result, Result)
-    assert (office.name, office.off) == ("Office", 100)
+    assert (office.name, office.times) == ("Office", [100])
     assert (office.group, office.note) == ("RCD 1", "printer")
     assert office.result.watts == pytest.approx(120)
     assert office.result.phase == "L2"
@@ -137,8 +137,27 @@ def test_a_check_tells_if_the_circuits_add_up():
     assert isinstance(check.result, Result)
     assert (check.result.watts, check.result.rest) == (120, 140)
     assert found.sum_for(check) == pytest.approx(120)
-    check.name = "all"
+    check.name = "All"
     assert found.sum_for(check) == pytest.approx(160)
+    # What does not draw anything now is not a part of it.
+    found.circuits[1].left_off = True
+    assert found.sum_for(check) == pytest.approx(120)
+    check.name = "RCD 7"
+    assert found.sum_for(check) is None
+
+
+def test_a_check_with_the_name_of_a_circuit():
+    lines = [*survey(), *switch("Office", 500, check=True)]
+    found = read_survey(lines)
+    assert [len(t.tests) for t in found.tested] == [1, 1, 1]
+    assert len(found.checks) == 1
+
+
+def test_knows_what_was_off_at_the_end():
+    lines = [*survey(), *switch("Attic", 500)]
+    assert read_survey(lines).still_off == "Attic"
+    lines.append(line(t=510, switch="left", name="Attic"))
+    assert read_survey(lines).still_off is None
 
 
 @pytest.mark.parametrize(

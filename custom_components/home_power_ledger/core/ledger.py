@@ -204,7 +204,10 @@ def make_ledger(
         measured_w = sum(device_always_on.get(d, 0.0) for d in plugs)
         own[c.id] = max(0.0, c.watts - measured_w) if c.always_on else 0.0
     # A device on a tested circuit is in the number of the circuit already.
-    tested = sum(own[c.id] for c in parts[None])
+    tested = sum(
+        own[c.id] if c.always_on else sum(own[part.id] for part in parts[c.id])
+        for c in parts[None]
+    )
     measured = sum(device_day.values())
     return Ledger(
         days=span.days,
@@ -228,6 +231,6 @@ def make_ledger(
         circuits_left={
             c.id: own[c.id] - sum(own[part.id] for part in parts[c.id])
             for c in circuits
-            if parts[c.id]
+            if c.always_on and parts[c.id]
         },
     )

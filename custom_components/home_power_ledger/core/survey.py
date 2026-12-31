@@ -11,7 +11,8 @@
 
 A test of several circuits at once has "check": true. It is not a circuit of its
 own, but shows if the circuits add up. {"switch": "done"} tells when the last of
-them was switched.
+them was switched, or when a computer has shut down. {"switch": "left"} is a circuit
+that stays off, and {"switch": "cancel"} removes the test that is open.
 
 Only readings, times and notes are in the file. The result is calculated here, in
 the same way as for a test in Home Assistant. So a better method can use the same
@@ -32,6 +33,8 @@ FORMAT = "home_power_ledger_survey"
 VERSION = 2
 # With an older reading, a level is not known.
 LONGEST_GAP = 20.0
+# The name of the check of all circuits
+ALL = "all"
 
 
 class SurveyError(ValueError):
@@ -44,16 +47,30 @@ class Tested:
 
     name: str
     check: bool = False
-    # When it was first switched off
-    off: float = 0.0
     group: str = ""
     note: str = ""
-    # The result of each test, and of all together
+    # It stays off for the rest of the survey.
+    left_off: bool = False
+    # When it was switched off in each test, and the result
+    times: list[float] = field(default_factory=list)
     tests: list[Result | Problem] = field(default_factory=list)
 
     @property
     def result(self) -> Result | Problem:
+        """Of all tests together"""
         return combine(self.tests)
+
+    @property
+    def draws_now(self) -> float:
+        """What a check that comes later finds of it."""
+        result = self.result
+        if self.left_off or isinstance(result, Problem):
+            return 0.0
+        return result.watts if result.after is None else result.after
+
+
+def _plain(name: str) -> str:
+    return "".join(name.lower().split())
 
 
 @dataclass
@@ -61,6 +78,10 @@ class Survey:
     tested: list[Tested]
     # Lines that cannot be read, for example after a crash
     damaged: int = 0
+    # What was off when the recording stopped
+    still_off: str | None = None
+    # When the last reading was
+    end: float = 0.0
 
     @property
     def circuits(self) -> list[Tested]:
@@ -70,16 +91,12 @@ class Survey:
     def checks(self) -> list[Tested]:
         return [t for t in self.tested if t.check]
 
-    def sum_for(self, check: Tested) -> float:
-        """What the circuits of a check draw: those of the group that has its name,
-        or else all."""
-        name = check.name.lower()
-        group = [c for c in self.circuits if c.group.lower() == name]
-        return sum(
-            c.result.watts
-            for c in group or self.circuits
-            if isinstance(c.result, Result)
-        )
+    def sum_for(self, check: Tested) -> float | None:
+        """What the circuits of a check draw: all, or those of the group that has its
+        name. Nothing if there is no such group."""
+        name = _plain(check.name)
+        found = [c for c in self.circuits if name in (ALL, _plain(c.group))]
+        return sum(c.draws_now for c in found) if found else None
 
 
 @dataclass
@@ -90,6 +107,7 @@ class _Switched:
     on: float | None = None
     # How long it took to switch all of it off, and on
     took: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    left: bool = False
 
 
 def _switch(switched: list[_Switched], row: Mapping[str, Any]) -> None:
@@ -103,6 +121,8 @@ def _switch(switched: list[_Switched], row: Mapping[str, Any]) -> None:
             last.took[0] = time - last.off
         elif what == "done" and last.on is not None:
             last.took[1] = time - last.on
+        elif what == "left":
+            last.left = True
         elif what == "cancel":
             switched.pop()
 
@@ -157,7 +177,7 @@ def read_survey(lines: Iterable[str]) -> Survey:
     except (KeyError, TypeError, AttributeError, ValueError) as err:
         raise SurveyError(str(err)) from err
 
-    found: dict[str, Tested] = {}
+    found: dict[tuple[str, bool], Tested] = {}
     for i, test in enumerate(switched):
         start = test.off if test.on is None else test.on
         end = start + sum(test.took) + hold
@@ -173,16 +193,23 @@ def read_survey(lines: Iterable[str]) -> Survey:
             LONGEST_GAP,
             (test.took[0], test.took[1]),
         )
-        details = about.get(test.name, {})
+        details = {} if test.check else about.get(test.name, {})
         entry = found.setdefault(
-            test.name,
+            (test.name, test.check),
             Tested(
                 test.name,
                 test.check,
-                test.off,
                 str(details.get("group") or ""),
                 str(details.get("note") or ""),
             ),
         )
+        entry.left_off = test.left
+        entry.times.append(test.off)
         entry.tests.append(result)
-    return Survey(list(found.values()), damaged)
+    last = switched[-1] if switched else None
+    return Survey(
+        list(found.values()),
+        damaged,
+        last.name if last and last.on is None and not last.left else None,
+        house[-1][0] if house else 0.0,
+    )

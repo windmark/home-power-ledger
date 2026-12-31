@@ -192,7 +192,7 @@ ATTIC = ("Attic", "", "", "", "")
 
 
 def test_a_whole_evening(evening):
-    evening.run(*OFFICE, *ATTIC, "note a kettle", "check all", *[""] * 5)
+    evening.run(*OFFICE, *ATTIC, "note a kettle", "check all", *[""] * 4)
     assert "Office: 100 W ± 2 W, L2" in evening.said
     assert "Attic: 40 W ± 2 W" in evening.said
     found = evening.recorder.survey()
@@ -202,7 +202,7 @@ def test_a_whole_evening(evening):
     ]
     text = script.summary(found)
     assert text.index("Office") < text.index("Attic")
-    assert "add up to 140 W. With it off, the house drew 200 W." in text
+    assert "now draw 140 W together. With it off, the house drew 200 W." in text
 
 
 def test_nothing_on_it_is_a_question(evening):
@@ -224,6 +224,8 @@ def test_a_computer_that_stays_off(evening):
     evening.ask = ask
     evening.run(*OFFICE, "r", *[""] * 4)
     assert "But only 100 W came back" in evening.said[1]
+    assert evening.said[2] == "Office: 100 W ± 2 W, L2"
+    assert evening.said[3].startswith("All tests of it together:")
     (office,) = evening.recorder.survey().circuits
     assert (office.result.watts, office.result.after) == (160, 100)
     assert office.note == "printer"
@@ -233,6 +235,7 @@ def test_something_that_stays_off(evening):
     evening.run("Office", "", "", "", "x", *ATTIC)
     office, attic = evening.recorder.survey().circuits
     assert (office.result.watts, office.result.confirmed) == (100, False)
+    assert "100 W  Office (L2), not confirmed" in evening.said
     assert attic.result.confirmed
 
 
@@ -243,6 +246,60 @@ def test_cancel_and_start_again(evening):
     assert len(office.tests) == 1
 
 
+def test_cancel_before_a_repeat_keeps_the_first_test(evening):
+    evening.run(*OFFICE, "r", KeyboardInterrupt, "office", KeyboardInterrupt)
+    (office,) = evening.recorder.survey().circuits
+    assert len(office.tests) == 1
+
+
+def test_a_computer_that_shuts_down_slowly(evening):
+    """Its power falls for a minute after the first key."""
+    ask = evening.ask
+
+    def shutdown(question):
+        if "Shut Office down" in question:
+            evening.wait(evening.now + 30)
+            evening.loads["Office"] = 60.0
+            evening.update()
+            evening.wait(evening.now + 30)
+            evening.loads["Office"] = 0.0
+            evening.update()
+        return ask(question) if "Office OFF" not in question else evening.answers.pop(0)
+
+    evening.ask = shutdown
+    evening.run("Office", "s", "", "", "", "x", *ATTIC, "check all", *[""] * 4)
+    office, _ = evening.recorder.survey().circuits
+    assert office.result.watts == pytest.approx(100, abs=2)
+    # It is off since, so it is not in the check.
+    assert "now draw 40 W together" in evening.said[-1]
+
+
+def test_a_repeat_keeps_its_group(evening):
+    other = ("Attic", "", "RCD 2", "", "")
+    evening.run(*OFFICE, *other, "office", "", "", "", "", "", "check RCD1", *[""] * 4)
+    groups = {c.name: c.group for c in evening.recorder.survey().circuits}
+    assert groups == {"Office": "RCD 1", "Attic": "RCD 2"}
+
+
+def test_a_connection_that_comes_back_late(evening):
+    """The switch of the network needs a minute to start."""
+    wait = evening.wait
+    evening.run(*OFFICE)
+    evening.server.hang_up = True
+    evening.now += 60
+
+    def back(until):
+        wait(until)
+        if evening.now > 1500:
+            evening.server.hang_up = False
+
+    evening.wait = back
+    evening.run(*ATTIC)
+    assert "Waiting for the inverter." in evening.said
+    _, attic = evening.recorder.survey().circuits
+    assert attic.result.confirmed
+
+
 def test_a_name_that_was_used_before(evening):
     evening.run(*ATTIC, "attic", "n", "attic", *[""] * 5)
     assert evening.said.count("attic was tested already.") == 2
@@ -251,8 +308,8 @@ def test_a_name_that_was_used_before(evening):
 
 
 def test_keys_that_are_no_command(evening):
-    evening.run("", "r", "x")
-    assert evening.said.count(script.HELP) == 4
+    evening.run("", "r", "x", "all", "Check")
+    assert evening.said.count(script.HELP) == 6
 
 
 def test_waits_for_a_quiet_house(evening):
@@ -380,6 +437,35 @@ def test_no_inverter(tmp_path):
     assert done.returncode == 1
     assert "Cannot read the inverter" in done.stderr
     assert not (tmp_path / "survey.jsonl").exists()
+
+
+@pytest.mark.parametrize(
+    ("before", "message", "code"),
+    (
+        ('{"home_power_ledger_survey": 1, "hold": 90}', "cannot go on", 1),
+        ("future", "ends in the future", 1),
+        ("open", "Attic was off when the recording stopped", 0),
+    ),
+)
+def test_a_file_from_before(server, tmp_path, before, message, code):
+    file = tmp_path / "survey.jsonl"
+    if before in ("future", "open"):
+        start = time.time() + (1000 if before == "future" else -1000)
+        rows = [
+            {"home_power_ledger_survey": 2, "hold": 90},
+            {"t": start, "house": 300, "currents": {}},
+            {"t": start, "switch": "off", "name": "Attic"},
+        ]
+        before = "\n".join(map(json.dumps, rows))
+    file.write_text(before + "\n")
+    host, port = server.server_address
+    command = [sys.executable, "-I", "-S", str(SCRIPT), "--host", host]
+    command += ["--port", str(port), "--file", str(file)]
+    done = subprocess.run(
+        command, input="end\n", capture_output=True, text=True, check=False
+    )
+    assert done.returncode == code
+    assert message in done.stdout + done.stderr
 
 
 def test_the_values_of_the_inverter_stay_in_their_section():

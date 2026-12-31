@@ -94,9 +94,11 @@ def shortest_wait() -> int:
     return BEFORE_SWITCH + AFTER_SWITCH + SHORTEST
 
 
-def spread(samples: Samples, start: float, end: float) -> float | None:
+def spread(
+    samples: Samples, start: float, end: float, longest_gap: float
+) -> float | None:
     """How much the house moved, to see if it is quiet enough for a test."""
-    level = _level(samples, start, end, None)
+    level = _level(samples, start, end, longest_gap)
     return level.spread if level else None
 
 

@@ -98,6 +98,30 @@ async def test_import_twice(home, upload):
     assert circuit.title == "Study"
 
 
+async def test_import_again_keeps_what_the_user_has_set(home, upload):
+    await record_home(home)
+    entry = await set_up(home)
+    await import_survey(home, entry, upload, survey(), ["Cellar"], {})
+    (cellar,) = entry.subentries.values()
+    mine = {"phase": "L3", "always_on": False, "metered_devices": ["sensor.small"]}
+    home.config_entries.async_update_subentry(
+        entry, cellar, data={**cellar.data, **mine}
+    )
+    await home.async_block_till_done()
+    with upload(survey()):
+        result = await submit(home, await start(home, entry), {"file": "a" * 32})
+    (field,) = result["data_schema"].schema
+    assert field.default() == ["Office"]
+    result = await submit(home, result, {"tests": ["Cellar"]})
+    await submit(home, result, {PLUG: "Cellar"})
+    (cellar,) = entry.subentries.values()
+    assert cellar.data["metered_devices"] == [FREEZER, "sensor.small"]
+    assert {**cellar.data, **mine} == {
+        **cellar.data,
+        "metered_devices": mine["metered_devices"],
+    }
+
+
 async def test_an_older_test_is_not_selected(home, upload):
     await record_home(home)
     saved = {"watts": 90.0, "tested": "2026-12-31T20:00:00+01:00"}

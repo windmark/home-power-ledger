@@ -279,9 +279,9 @@ class LedgerOptionsFlow(OptionsFlow):
     def _saved(self, tested: Tested) -> ConfigSubentry | None:
         """The circuit with this name, or with this test if it has a new name."""
         known = circuits(self.config_entry)
-        time = _local(tested.off)
+        times = {_local(time) for time in tested.times}
         return next((c for c in known if c.title == tested.name), None) or next(
-            (c for c in known if c.data.get(CONF_TESTED) == time), None
+            (c for c in known if c.data.get(CONF_TESTED) in times), None
         )
 
     async def async_step_tests(
@@ -296,12 +296,13 @@ class LedgerOptionsFlow(OptionsFlow):
             name
             for name, (tested, _) in ranked
             if not (saved := self._saved(tested))
-            or saved.data[CONF_TESTED] <= _local(tested.off)
+            or saved.data[CONF_TESTED] < _local(tested.times[-1])
         ]
         checks = [
-            f"{_label(c.name, c.result)} = {self._survey.sum_for(c):.0f} W"
+            f"{_label(c.name, c.result)} = {total:.0f} W"
             for c in self._survey.checks
             if isinstance(c.result, Result)
+            and (total := self._survey.sum_for(c)) is not None
         ]
         missing = [c.name for c in self._survey.circuits if c.name not in self._found]
         return self.async_show_form(
@@ -337,10 +338,12 @@ class LedgerOptionsFlow(OptionsFlow):
         """Which plugs with an always-on load were in the tests."""
         coordinator: LedgerCoordinator = self.config_entry.runtime_data
         always_on = coordinator.data.devices_always_on
+        names = coordinator.devices
         # The name of a plug is the name of its field.
         plugs = {
-            f"{name} ({always_on[s]:.0f} W)": s
-            for s, name in coordinator.devices.items()
+            f"{name if list(names.values()).count(name) == 1 else s}"
+            f" ({always_on[s]:.0f} W)": s
+            for s, name in names.items()
             if always_on.get(s, 0.0) >= 1
         }
         if user_input is None and plugs and self._chosen:
@@ -366,17 +369,20 @@ class LedgerOptionsFlow(OptionsFlow):
         for name in self._chosen:
             chosen = user_input or {}
             on_it = [s for f, s in plugs.items() if chosen.get(f) == name]
-            self._import(name, on_it, always_on_load)
+            self._import(name, on_it, set(plugs.values()), always_on_load)
         return self.async_create_entry(data=dict(self.config_entry.options))
 
     def _import(
-        self, name: str, plugs: list[str], always_on_load: float | None
+        self,
+        name: str,
+        plugs: list[str],
+        asked: set[str],
+        always_on_load: float | None,
     ) -> None:
-        """A circuit that is known already keeps the rest."""
         entry, entries = self.config_entry, self.hass.config_entries
         tested, result = self._found[name]
         data = {
-            **_stored(result, dt_util.utc_from_timestamp(tested.off)),
+            **_stored(result, dt_util.utc_from_timestamp(tested.times[-1])),
             CONF_CIRCUIT_DEVICES: plugs,
             CONF_GROUP: tested.group,
             CONF_NOTE: tested.note,
@@ -385,7 +391,15 @@ class LedgerOptionsFlow(OptionsFlow):
             or result.watts <= always_on_load + TOO_MUCH_W,
         }
         if known := self._saved(tested):
-            entries.async_update_subentry(entry, known, data={**known.data, **data})
+            # What the user has set, and the survey does not know, stays.
+            old = known.data
+            data[CONF_CIRCUIT_DEVICES] += [
+                plug for plug in old.get(CONF_CIRCUIT_DEVICES, ()) if plug not in asked
+            ]
+            data[CONF_ALWAYS_ON] = old.get(CONF_ALWAYS_ON, data[CONF_ALWAYS_ON])
+            for key in (CONF_PHASE, CONF_GROUP, CONF_NOTE):
+                data[key] = data[key] or old.get(key)
+            entries.async_update_subentry(entry, known, data={**old, **data})
         else:
             entries.async_add_subentry(
                 entry,

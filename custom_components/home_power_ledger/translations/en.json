@@ -121,12 +121,12 @@
       },
       "tests": {
         "title": "What was found",
-        "description": "Together the circuits drew {sum} W. The load that is always on without a plug is {always_on} W. If they drew much more, something was on that is not on at night.\n\nTested at once = sum of its circuits: {checks}\n\nWithout a result: {without_result}\n\nLines that could not be read: {damaged}",
+        "description": "Together the circuits drew {sum} W. The load that is always on without a plug is {always_on} W. If they drew much more, something was on that is not on at night.\n\nChecks, and what their circuits drew at that time: {checks}\n\nWithout a result: {without_result}\n\nLines that could not be read: {damaged}",
         "data": {
           "tests": "Circuits to save"
         },
         "data_description": {
-          "tests": "“→” shows what came back, if it was not the same. “(?)” is a result that no second step confirmed. A circuit is not selected if its saved test is newer."
+          "tests": "“→” shows what came back, if it was not the same. “(?)” is a result that is not confirmed. A circuit is not selected if its result is saved already, or if the saved test is newer."
         }
       },
       "plugs": {
