@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.6.0] - 2026-12-31
+
 ### Changed
 
 - The graph of a use shows what the device takes by itself, and everything else as a line. Two uses of the same device now look the same, also while something else is on.
