@@ -25,7 +25,7 @@ def imports(path: Path) -> set[str]:
 
 def test_the_core_does_not_know_home_assistant():
     for path in (INTEGRATION / "core").glob("*.py"):
-        outside = {i for i in imports(path) if i.startswith((".", "homeassistant"))}
+        outside = {i for i in imports(path) if i.startswith(("..", "homeassistant"))}
         assert not outside, f"{path.name} imports {outside}"
 
 
