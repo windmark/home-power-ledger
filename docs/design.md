@@ -117,10 +117,10 @@ The integration finds what comes back again and again among the loads without a 
 - Each device gets the one pattern that fits it best, and no pattern goes to two devices. Only a hob has several. With the runs of the house, the kettle, the oven, the microwave and the coffee machine then each got a pattern that fits. The oven is confirmed.
 - A device that is not in the list gets no question. It is learned from a use.
 - The phase is a hint. It has to be the same for a device with a fixed place. For others, and for all that are not in the list, it can change. Without the phase, the dishwasher and the washing machine were found as well as with it.
-- After an answer, another pattern is asked about only if it is close (15 % of the watts), never at the same time as a known run, and uses at least 0.02 kWh a day. With just the same watts (5 %), 0.005 kWh are enough: a kettle that heats to 40 °C runs in a few bursts of 10 to 45 seconds.
+- After an answer, another pattern is asked about only if it is close (10 % of the watts), never at the same time as a known run, and uses at least 0.02 kWh a day. With just the same watts (5 %), 0.005 kWh are enough: a kettle that heats to 40 °C runs in a few bursts of 10 to 45 seconds.
 - Runs with less than a minute between them are one use.
 - Somebody can move a single use to another device, or away. This is kept with the start of its runs, and counts more than what the run looks like. It does not change what the device looks like, as one wrong use says little about the others.
-- The page draws what the device takes by itself, from 0, and the power of everything without a plug as a line. Only with the line, two uses of a kettle look different if a hob is on.
+- The page draws what the device takes by itself, from 0, and the power of everything without a plug as a line. The first is an estimate: the readings, without what was on before and after. A pause is seen. While more is on, it is the average of the run, because the readings cannot be split. Only with the line, two uses of a kettle look different if a hob is on.
 - The page tells what somebody would notice, for example "2 to 5 minutes, 3 times a day", and not watts or phases.
 
 **Energy** (`device_energy.py`). A device is recognized only when it has finished. So its energy is written to the long-term statistics, for the hours in which it ran. An answer that changes the past changes these too. The own list of metered devices leaves these statistics out, or the ledger would count an estimate as measured.

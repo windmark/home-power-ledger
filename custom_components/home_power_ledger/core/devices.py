@@ -30,7 +30,7 @@ ASK_FROM_KWH = 0.01
 # Another way to run has to matter more, or there are too many questions.
 ASK_AGAIN_FROM_KWH = 0.02
 # How far the watts of another way to run may be from a known one
-RELATED_WATTS = 0.15
+RELATED_WATTS = 0.1
 # With just the same watts, less is enough: a kettle that keeps water at 40 degrees
 # only runs for moments.
 SAME_WATTS = 0.05
