@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.8.0] - 2027-01-01
+
 ### Changed
 
 - The blue part of the graph follows the readings, so a pause in a use is seen. It was the average of the whole use.
