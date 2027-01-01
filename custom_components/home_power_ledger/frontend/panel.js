@@ -603,8 +603,13 @@ class PowerLedgerPanel extends HTMLElement {
       h(
         "p",
         { class: "muted legend" },
-        h("span", {}, h("i", {}), "This device"),
-        h("span", {}, h("i", { class: "line" }), "Everything without a plug"),
+        h("span", {}, h("i", {}), "This device, estimated"),
+        h(
+          "span",
+          {},
+          h("i", { class: "line" }),
+          "All without a plug, measured",
+        ),
       ),
     );
     if (shown.length) {
@@ -637,6 +642,42 @@ class PowerLedgerPanel extends HTMLElement {
     if (target.dataset.asked === asked) target.replaceChildren(graph);
   }
 
+  // What the device draws: the readings without what was on before it. If more is
+  // on at the same time, nobody can tell them apart, so then it is the average.
+  _alone(curve, use) {
+    const { watts, step } = curve;
+    const inUse = (time) =>
+      time >= use.start - step && time < use.start + use.seconds + step;
+    const others = (when) =>
+      watts.filter((w, i) => w !== null && when(curve.start + i * step));
+    const middle = (values) =>
+      [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    const sides = [
+      others((time) => time < use.start && !inUse(time)),
+      others((time) => time > use.start && !inUse(time)),
+    ].filter((side) => side.length);
+    const before = sides.length ? Math.min(...sides.map(middle)) : 0;
+    const parts = [];
+    for (const [after, seconds, average] of use.power) {
+      const start = use.start + after;
+      const points = [];
+      watts.forEach((w, i) => {
+        const time = curve.start + (i + 0.5) * step;
+        if (w === null || time < start || time >= start + seconds) return;
+        const left = Math.max(0, w - before);
+        points.push([i, left > average * 1.12 ? average : left]);
+      });
+      const last = parts.at(-1);
+      // The steps of one run follow each other. Between bursts, it is off.
+      if (last && start - last.end <= 2) {
+        last.end = start + seconds;
+        last.average = Math.max(last.average, average);
+        last.points.push(...points);
+      } else parts.push({ start, end: start + seconds, average, points });
+    }
+    return parts;
+  }
+
   _power(curve, use) {
     const { watts, step } = curve;
     const width = 340;
@@ -644,9 +685,9 @@ class PowerLedgerPanel extends HTMLElement {
     const left = 44;
     const base = height - 22;
     // The same device has the same height each time, unless a lot more is running.
-    const own = use ? use.power : [];
+    const own = use ? this._alone(curve, use) : [];
     const highest =
-      Math.max(500, ...own.map(([, , w]) => w * 1.6), ...watts) * 1.08;
+      Math.max(500, ...own.map((o) => o.average * 1.6), ...watts) * 1.08;
     const every =
       [250, 500, 1000, 2000, 5000].find((e) => highest / e < 4) || 5000;
     const x = (i) =>
@@ -686,14 +727,25 @@ class PowerLedgerPanel extends HTMLElement {
           ),
         ])
         .flat(),
-      own.map(([after, seconds, w]) => {
-        const begin = x(at(use.start + after));
-        return s("rect", {
+      own.map(({ start, end: stop, average, points }) => {
+        const first = x(at(start));
+        const last = Math.max(first + 2, x(at(stop)));
+        const inside = points.map(([i, w]) => [
+          Math.min(last, Math.max(first, x(i))),
+          y(w),
+        ]);
+        // A moment can be shorter than the time between two points.
+        const top = inside.length
+          ? inside
+          : [
+              [first, y(average)],
+              [last, y(average)],
+            ];
+        return s("polygon", {
           class: "own",
-          x: begin,
-          y: y(w),
-          width: Math.max(2, x(at(use.start + after + seconds)) - begin),
-          height: base - y(w),
+          points: [[first, base], ...top, [last, base]]
+            .map((point) => point.map((v) => v.toFixed(1)).join(","))
+            .join(" "),
         });
       }),
       parts.map((p) =>

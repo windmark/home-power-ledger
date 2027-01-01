@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- The blue part of the graph follows the readings, so a pause in a use is seen. It was the average of the whole use.
+- Another match for a known device is asked about only if its watts are within 10 %, not 15 %.
+
 ## [0.7.0] - 2026-12-31
 
 ### Added
